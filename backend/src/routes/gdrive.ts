@@ -11,6 +11,30 @@ router.get('/status', async (req: AuthenticatedRequest, res: Response) => {
   res.json(status);
 });
 
+router.post('/oauth/start', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await GDriveService.startOAuth();
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Failed to start Google Sign-In.' });
+  }
+});
+
+router.post('/oauth/complete', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { callbackUrl, email, remoteName, backupFolder } = req.body || {};
+    const status = await GDriveService.completeOAuth({
+      callbackUrl,
+      email,
+      remoteName,
+      backupFolder,
+    });
+    res.json(status);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Failed to complete Google Sign-In.' });
+  }
+});
+
 router.post('/connect', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { email, remoteName, backupFolder, tokenJson } = req.body || {};

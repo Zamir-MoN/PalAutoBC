@@ -156,6 +156,17 @@ export const api = {
 
   // Google Drive
   getGDriveStatus: () => request<any>('/gdrive/status'),
+  startGDriveOAuth: () => request<{ authUrl: string }>('/gdrive/oauth/start', { method: 'POST' }),
+  completeGDriveOAuth: (payload: {
+    callbackUrl: string;
+    email?: string;
+    remoteName?: string;
+    backupFolder?: string;
+  }) =>
+    request<any>('/gdrive/oauth/complete', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   connectGDrive: (payload: {
     email?: string;
     remoteName?: string;

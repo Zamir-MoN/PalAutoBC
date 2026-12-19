@@ -56,6 +56,10 @@ export function BackupsPage() {
   const [showConnectForm, setShowConnectForm] = useState(false);
   const [connectingGDrive, setConnectingGDrive] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [oauthUrl, setOauthUrl] = useState('');
+  const [callbackUrl, setCallbackUrl] = useState('');
+  const [startingOAuth, setStartingOAuth] = useState(false);
+  const [showManualToken, setShowManualToken] = useState(false);
 
   const loadData = async () => {
     try {
@@ -222,6 +226,50 @@ export function BackupsPage() {
     setTimeout(() => setCopiedCmd(false), 2000);
   };
 
+  const handleStartEasyGoogleLogin = async () => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setStartingOAuth(true);
+    try {
+      const res = await api.startGDriveOAuth();
+      setOauthUrl(res.authUrl);
+      window.open(res.authUrl, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Could not start Google Sign-In');
+    } finally {
+      setStartingOAuth(false);
+    }
+  };
+
+  const handleCompleteEasyGoogleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setConnectingGDrive(true);
+    try {
+      const res = await api.completeGDriveOAuth({
+        callbackUrl,
+        email: gdriveEmail,
+        remoteName: gdriveRemote,
+        backupFolder: gdriveFolder,
+      });
+      setGdriveStatus(res);
+      setCallbackUrl('');
+      setOauthUrl('');
+      if (res.connected) {
+        setShowConnectForm(false);
+        setSuccessMsg(`Google Drive connected (${res.email || res.remote}) -> ${res.remote}:/${res.backupFolder}`);
+        loadData();
+      } else {
+        setErrorMsg(res.error || 'Could not verify Google Drive connection.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to finish Google Sign-In');
+    } finally {
+      setConnectingGDrive(false);
+    }
+  };
+
   const formatBytes = (bytes: number) => {
     if (!bytes) return '0 B';
     const k = 1024;
@@ -358,7 +406,7 @@ export function BackupsPage() {
         </div>
 
         {showConnectForm && (
-          <form onSubmit={handleConnectGDrive} className="pt-4 border-t border-white/[0.06] space-y-4">
+          <div className="pt-4 border-t border-white/[0.06] space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-secondaryText mb-1.5">Google Account Email</label>
@@ -394,48 +442,111 @@ export function BackupsPage() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-black/30 border border-white/[0.06] p-3.5 space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white">
-                  OAuth Token (to link or switch your Gmail on this VPS)
-                </span>
-                <div className="flex items-center gap-2">
-                  <code className="text-[11px] font-mono text-accent bg-black/50 px-2.5 py-1 rounded border border-white/[0.06]">
-                    rclone authorize "drive"
-                  </code>
-                  <button
-                    type="button"
-                    onClick={handleCopyAuthCmd}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-white"
-                  >
-                    {copiedCmd ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedCmd ? 'Copied' : 'Copy'}</span>
-                  </button>
+            {/* Easy 2-Step Browser Sign-In (No local rclone needed!) */}
+            <div className="rounded-xl bg-black/30 border border-accent/25 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-white">
+                    Easy Browser Sign-In (No PC software needed)
+                  </div>
+                  <p className="text-[11px] text-mutedText mt-0.5">
+                    1. Click <strong className="text-white">Sign in with Google</strong>, pick your Gmail, and click Allow.
+                    2. The final page will show <code className="text-white">127.0.0.1:53682/?code=...</code> in your address bar — copy that URL and paste it below.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleStartEasyGoogleLogin}
+                  disabled={startingOAuth}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-white text-black hover:bg-white/90 transition-all flex-shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{startingOAuth ? 'Opening Google...' : 'Sign in with Google'}</span>
+                </button>
               </div>
-              <p className="text-[11px] text-mutedText">
-                Run <code className="text-white">rclone authorize "drive"</code> on your PC/Mac, sign in with your Gmail in the browser, and paste the JSON token below (leave blank if your <code className="text-white">{gdriveRemote}</code> remote is already authorized on the VPS).
-              </p>
-              <textarea
-                value={gdriveToken}
-                onChange={(e) => setGdriveToken(e.target.value)}
-                rows={3}
-                placeholder='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}'
-                className="w-full bg-black/40 border border-white/[0.08] focus:border-accent rounded-xl p-3 text-xs text-white font-mono focus:outline-none"
-              />
+
+              {oauthUrl && (
+                <div className="text-[11px] text-mutedText flex items-center gap-2">
+                  <span>Popup blocked?</span>
+                  <a
+                    href={oauthUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-accent underline font-medium"
+                  >
+                    Open Google Login Link
+                  </a>
+                </div>
+              )}
+
+              <form onSubmit={handleCompleteEasyGoogleLogin} className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={callbackUrl}
+                  onChange={(e) => setCallbackUrl(e.target.value)}
+                  placeholder="Paste the redirected http://127.0.0.1:53682/?state=...&code=... URL here"
+                  className="flex-1 bg-black/50 border border-white/[0.1] focus:border-accent rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={connectingGDrive || !callbackUrl.trim()}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-accent text-black hover:bg-accent-hover transition-all disabled:opacity-50"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>{connectingGDrive ? 'Connecting...' : 'Finish Connection'}</span>
+                </button>
+              </form>
             </div>
 
-            <div className="flex justify-end">
+            {/* Optional Advanced Manual Token / Existing Remote */}
+            <div className="flex items-center justify-between">
               <button
-                type="submit"
-                disabled={connectingGDrive}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-accent text-black hover:bg-accent-hover transition-all disabled:opacity-50"
+                type="button"
+                onClick={() => setShowManualToken((v) => !v)}
+                className="text-[11px] text-mutedText hover:text-white underline"
               >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>{connectingGDrive ? 'Connecting...' : 'Save & Connect Google Drive'}</span>
+                {showManualToken ? 'Hide manual rclone token option' : 'Advanced: Paste rclone token manually or use existing VPS remote'}
               </button>
             </div>
-          </form>
+
+            {showManualToken && (
+              <form onSubmit={handleConnectGDrive} className="rounded-xl bg-black/30 border border-white/[0.06] p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-white">Manual rclone OAuth Token (Optional)</span>
+                  <div className="flex items-center gap-2">
+                    <code className="text-[11px] font-mono text-accent bg-black/50 px-2.5 py-1 rounded border border-white/[0.06]">
+                      rclone authorize "drive"
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyAuthCmd}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-white"
+                    >
+                      {copiedCmd ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedCmd ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={gdriveToken}
+                  onChange={(e) => setGdriveToken(e.target.value)}
+                  rows={2}
+                  placeholder='Leave blank to use existing VPS remote, or paste {"access_token":...}'
+                  className="w-full bg-black/40 border border-white/[0.08] focus:border-accent rounded-xl p-3 text-xs text-white font-mono focus:outline-none"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={connectingGDrive}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.14] text-white transition-all disabled:opacity-50"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>{connectingGDrive ? 'Saving...' : 'Save Remote & Folder'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
       </div>
 

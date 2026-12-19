@@ -1,10 +1,21 @@
-import { execFile } from 'child_process';
+import { execFile, spawn, ChildProcess } from 'child_process';
+import http from 'http';
 import util from 'util';
 import { config } from '../../config/index.js';
 import { db } from '../../database/index.js';
 import { Logger } from '../../utils/logger.js';
 
 const execFileAsync = util.promisify(execFile);
+
+interface ActiveOAuthSession {
+  proc: ChildProcess;
+  stdout: string;
+  stderr: string;
+  authUrl: string | null;
+  tokenJson: string | null;
+  error: string | null;
+  createdAt: number;
+}
 
 export interface GDriveSettings {
   remote: string;
@@ -13,6 +24,174 @@ export interface GDriveSettings {
 }
 
 export class GDriveService {
+  private static activeOAuth: ActiveOAuthSession | null = null;
+
+  private static fetchRedirectLocation(localUrl: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const req = http.get(localUrl, (res) => {
+        const loc = res.headers.location;
+        res.resume();
+        if (loc && loc.startsWith('https://')) {
+          resolve(loc);
+        } else {
+          reject(new Error(`Unexpected response from rclone auth server (status ${res.statusCode})`));
+        }
+      });
+      req.on('error', reject);
+      req.setTimeout(5000, () => {
+        req.destroy(new Error('Timeout waiting for rclone OAuth redirect'));
+      });
+    });
+  }
+
+  private static hitLocalCallback(callbackUrl: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const normalized = callbackUrl.trim().replace(/^http:\/\/localhost:53682/, 'http://127.0.0.1:53682');
+      if (!/^http:\/\/127\.0\.0\.1:53682\//.test(normalized)) {
+        reject(new Error('Please paste the full http://127.0.0.1:53682/... URL from your browser address bar.'));
+        return;
+      }
+      const req = http.get(normalized, (res) => {
+        res.resume();
+        resolve();
+      });
+      req.on('error', reject);
+      req.setTimeout(10000, () => {
+        req.destroy(new Error('Timeout delivering OAuth callback to rclone'));
+      });
+    });
+  }
+
+  static async startOAuth(): Promise<{ authUrl: string }> {
+    if (process.platform === 'win32') {
+      return {
+        authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=simulated-dev-mode',
+      };
+    }
+
+    if (this.activeOAuth) {
+      try {
+        this.activeOAuth.proc.kill('SIGKILL');
+      } catch {}
+      this.activeOAuth = null;
+    }
+
+    const proc = spawn('rclone', ['authorize', 'drive', '--auth-no-open-browser'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const session: ActiveOAuthSession = {
+      proc,
+      stdout: '',
+      stderr: '',
+      authUrl: null,
+      tokenJson: null,
+      error: null,
+      createdAt: Date.now(),
+    };
+    this.activeOAuth = session;
+
+    proc.stdout.on('data', (chunk) => {
+      session.stdout += chunk.toString();
+    });
+    proc.stderr.on('data', (chunk) => {
+      session.stderr += chunk.toString();
+    });
+    proc.on('exit', (code) => {
+      if (code !== 0 && !session.tokenJson) {
+        session.error = session.stderr || `rclone authorize exited with code ${code}`;
+      }
+    });
+
+    // Wait up to 8s for local auth link http://127.0.0.1:53682/auth?state=...
+    const deadline = Date.now() + 8000;
+    let localAuthUrl = '';
+    while (Date.now() < deadline) {
+      const combined = `${session.stdout}\n${session.stderr}`;
+      const match = combined.match(/http:\/\/127\.0\.0\.1:53682\/auth\?[^\s"']+/);
+      if (match) {
+        localAuthUrl = match[0];
+        break;
+      }
+      if (session.error) {
+        throw new Error(session.error);
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    if (!localAuthUrl) {
+      try {
+        proc.kill('SIGKILL');
+      } catch {}
+      this.activeOAuth = null;
+      throw new Error('Could not start rclone Google login session. Ensure rclone is installed on the VPS.');
+    }
+
+    const googleUrl = await this.fetchRedirectLocation(localAuthUrl);
+    session.authUrl = googleUrl;
+    return { authUrl: googleUrl };
+  }
+
+  static async completeOAuth(params: {
+    callbackUrl: string;
+    email?: string;
+    remoteName?: string;
+    backupFolder?: string;
+  }) {
+    if (process.platform === 'win32') {
+      return this.connect({
+        email: params.email,
+        remoteName: params.remoteName,
+        backupFolder: params.backupFolder,
+      });
+    }
+
+    const session = this.activeOAuth;
+    if (!session) {
+      throw new Error('Google login session expired. Please click "Start Google Sign-In" again.');
+    }
+
+    await this.hitLocalCallback(params.callbackUrl);
+
+    // Wait up to 15s for rclone authorize to print the JSON token
+    const deadline = Date.now() + 15000;
+    let tokenJson = '';
+    while (Date.now() < deadline) {
+      const start = session.stdout.indexOf('{');
+      const end = session.stdout.lastIndexOf('}');
+      if (start !== -1 && end > start) {
+        try {
+          const candidate = session.stdout.slice(start, end + 1);
+          const parsed = JSON.parse(candidate);
+          if (parsed.access_token || parsed.refresh_token) {
+            tokenJson = candidate;
+            break;
+          }
+        } catch {}
+      }
+      if (session.error) {
+        throw new Error(session.error);
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+
+    try {
+      session.proc.kill('SIGKILL');
+    } catch {}
+    this.activeOAuth = null;
+
+    if (!tokenJson) {
+      throw new Error('Did not receive OAuth token from rclone. Please try Google Sign-In again.');
+    }
+
+    return this.connect({
+      email: params.email,
+      remoteName: params.remoteName,
+      backupFolder: params.backupFolder,
+      tokenJson,
+    });
+  }
+
   static getSettings(): GDriveSettings {
     const rows = db
       .prepare("SELECT key, value FROM app_settings WHERE key IN ('rclone_remote', 'rclone_backup_folder', 'google_email')")
