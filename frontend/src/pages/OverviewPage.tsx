@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Server,
   Users,
@@ -21,6 +22,10 @@ import {
   Save,
   Radio,
   Power,
+  Eye,
+  EyeOff,
+  Lock,
+  Globe,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { ServerStatus, SystemMetrics, BackupHistoryItem, BackupSchedule } from '../types';
@@ -42,7 +47,12 @@ export function OverviewPage() {
     email?: string;
   } | null>(null);
   const [playerCount, setPlayerCount] = useState<number>(0);
-  const [serverName, setServerName] = useState<string>('Palulu Gang');
+  const [maxPlayers, setMaxPlayers] = useState<number>(32);
+  const [serverName, setServerName] = useState<string>('Palworld Server');
+  const [joinIp, setJoinIp] = useState<string>(() => window.location.hostname || 'localhost');
+  const [joinPort, setJoinPort] = useState<number>(8211);
+  const [serverPassword, setServerPassword] = useState<string>('');
+  const [showJoinPassword, setShowJoinPassword] = useState<boolean>(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [savingWorld, setSavingWorld] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -107,8 +117,13 @@ export function OverviewPage() {
     api.getGDriveStatus().then(setGDrive).catch(() => {});
 
     api.getConfigSettings().then((cfg) => {
-      if (cfg?.parsed?.ServerName) {
-        setServerName(cfg.parsed.ServerName);
+      const p = cfg?.parsed;
+      if (p) {
+        if (p.ServerName) setServerName(String(p.ServerName));
+        if (p.PublicIP && String(p.PublicIP).trim()) setJoinIp(String(p.PublicIP).trim());
+        if (p.PublicPort) setJoinPort(Number(p.PublicPort) || 8211);
+        if (p.ServerPassword) setServerPassword(String(p.ServerPassword));
+        if (p.ServerPlayerMaxNum) setMaxPlayers(Number(p.ServerPlayerMaxNum) || 32);
       }
     }).catch(() => {});
 
@@ -175,110 +190,140 @@ export function OverviewPage() {
 
   const ramPercent = Math.min(100, metrics?.memoryPercent || 0);
   const cpuPercent = Math.min(100, metrics?.cpuUsagePercent || 0);
+  const joinAddress = `${joinIp}:${status?.port || joinPort}`;
 
   return (
     <div ref={containerRef} className="space-y-6 max-w-7xl mx-auto">
-      {/* Top Hero Banner & Quick Actions */}
+      {/* Top Hero Banner: Server Identity + Join IP/Password + Clean Actions */}
       <div className="glass-panel rounded-2xl p-6 relative overflow-hidden">
-        {/* Background Ambient Glow */}
         <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 bg-accent/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-          <div>
-            <div className="flex items-center gap-2.5 mb-2">
-              <span className="text-xs font-mono uppercase tracking-wider text-accent font-bold px-2 py-0.5 rounded-md bg-accent/10 border border-accent/25">
-                Dedicated Instance
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 relative z-10">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                {serverName}
+              </h1>
+              <span
+                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                  status?.isRunning
+                    ? 'bg-success/10 text-success border-success/30'
+                    : 'bg-white/[0.05] text-mutedText border-white/[0.08]'
+                }`}
+              >
+                {status?.isRunning ? 'Online' : 'Offline'}
               </span>
-              <span className="inline-flex items-center gap-1.5 text-xs text-mutedText font-mono bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/[0.06]">
-                <Radio className="w-3 h-3 text-accent animate-pulse" />
-                Port {status?.port || 8211}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-xs text-mutedText font-mono bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/[0.06]">
-                RCON :25575
+              <span className="text-xs text-mutedText font-mono">
+                Uptime: <strong className="text-white">{formatUptime(status?.uptimeSeconds || 0)}</strong>
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-              <span>{serverName}</span>
-              <span className="text-xs font-medium text-secondaryText px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08]">
-                v0.4.x
-              </span>
-            </h1>
-            <p className="text-xs text-mutedText mt-1 flex items-center gap-2">
-              <span>Uptime: <strong className="text-white font-mono">{formatUptime(status?.uptimeSeconds || 0)}</strong></span>
-              <span>•</span>
-              <span>Session: <code className="text-accent font-mono">{status?.sessionName || 'palworld'}</code></span>
-              <span>•</span>
-              <span className="text-emerald-400">Zero-Downtime Engine Active</span>
-            </p>
+
+            {/* Join Server IP & Password Bar */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/40 border border-white/[0.08]">
+                <Globe className="w-3.5 h-3.5 text-accent flex-shrink-0" />
+                <span className="text-[11px] text-mutedText">Join IP:</span>
+                <code className="text-xs font-mono font-semibold text-white">{joinAddress}</code>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(joinAddress, 'join-ip')}
+                  className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-accent hover:text-black text-[11px] font-medium text-white transition-colors"
+                  title="Copy server IP and port"
+                >
+                  {copyFeedback === 'join-ip' ? (
+                    <>
+                      <Check className="w-3 h-3 text-success" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {serverPassword ? (
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/40 border border-white/[0.08]">
+                  <Lock className="w-3.5 h-3.5 text-accent flex-shrink-0" />
+                  <span className="text-[11px] text-mutedText">Password:</span>
+                  <code className="text-xs font-mono font-semibold text-white">
+                    {showJoinPassword ? serverPassword : '••••••••'}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => setShowJoinPassword((v) => !v)}
+                    className="text-mutedText hover:text-white p-0.5"
+                    title={showJoinPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showJoinPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(serverPassword, 'join-pass')}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-accent hover:text-black text-[11px] font-medium text-white transition-colors"
+                    title="Copy server join password"
+                  >
+                    {copyFeedback === 'join-pass' ? (
+                      <>
+                        <Check className="w-3 h-3 text-success" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/30 border border-white/[0.06] text-[11px] text-mutedText">
+                  <span>No Join Password</span>
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Action Button Pills */}
+          {/* Clean Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {status?.isRunning ? (
-              <>
-                <button
-                  onClick={handleRestartServer}
-                  disabled={serverActionLoading}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-warning/10 text-secondaryText hover:text-warning border border-white/[0.08] hover:border-warning/30 transition-all shadow-sm"
-                  title="Restart Palworld server"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${serverActionLoading ? 'animate-spin' : ''}`} />
-                  <span>Restart Server</span>
-                </button>
-                <button
-                  onClick={handleStopServer}
-                  disabled={serverActionLoading}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-danger/10 hover:bg-danger/20 text-danger border border-danger/30 hover:border-danger/50 transition-all shadow-sm"
-                  title="Stop Palworld server"
-                >
-                  <Power className="w-3.5 h-3.5" />
-                  <span>Stop</span>
-                </button>
-              </>
-            ) : (
+            {!status?.isRunning && (
               <button
                 onClick={() => handleStartServer(true)}
                 disabled={serverActionLoading}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-accent text-black hover:bg-accent-hover transition-all shadow-[0_0_20px_-3px_rgba(163,230,53,0.4)] disabled:opacity-50"
               >
                 <Power className={`w-3.5 h-3.5 ${serverActionLoading ? 'animate-spin' : ''}`} />
-                <span>{serverActionLoading ? 'Starting Server...' : 'Start Server'}</span>
+                <span>{serverActionLoading ? 'Starting...' : 'Start Server'}</span>
               </button>
             )}
 
             <button
               onClick={handleSaveWorld}
-              disabled={savingWorld}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.08] hover:border-accent/40 transition-all shadow-sm"
-              title="Force immediate world save via RCON"
+              disabled={savingWorld || !status?.isRunning}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.08] hover:border-accent/40 transition-all disabled:opacity-40"
+              title="Save world to disk now"
             >
               <Save className={`w-3.5 h-3.5 text-accent ${savingWorld ? 'animate-spin' : ''}`} />
-              <span>{savingWorld ? 'Saving World...' : 'Save World'}</span>
+              <span>{savingWorld ? 'Saving...' : 'Save World'}</span>
             </button>
 
-            <a
-              href="/console"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.08] hover:border-accent/40 transition-all shadow-sm"
+            <Link
+              to="/console"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.08] hover:border-accent/40 transition-all"
             >
               <Terminal className="w-3.5 h-3.5 text-accent" />
-              <span>Live Console</span>
-            </a>
+              <span>Console</span>
+            </Link>
 
-            <a
-              href="/config"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.08] hover:border-accent/40 transition-all shadow-sm"
+            <Link
+              to="/config"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-accent text-black hover:bg-accent-hover transition-all"
             >
-              <Sliders className="w-3.5 h-3.5 text-accent" />
-              <span>Edit Multipliers</span>
-            </a>
-
-            <a
-              href="/backups"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-accent text-black hover:bg-accent-hover transition-all shadow-[0_0_20px_-3px_rgba(163,230,53,0.4)]"
-            >
-              <CloudUpload className="w-4 h-4" />
-              <span>Backup Center</span>
-            </a>
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Server Settings</span>
+            </Link>
           </div>
         </div>
 
@@ -341,7 +386,7 @@ export function OverviewPage() {
         </div>
 
         {/* 2. Active Players */}
-        <div className="glass-card rounded-2xl p-5 relative overflow-hidden group">
+        <Link to="/players" className="glass-card rounded-2xl p-5 relative overflow-hidden group block hover:border-accent/40 transition-colors">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-medium text-secondaryText">Active Players</span>
             <span className="p-2 rounded-xl bg-accent/10 text-accent border border-accent/20">
@@ -350,20 +395,19 @@ export function OverviewPage() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-extrabold text-white tracking-tight">{playerCount}</span>
-            <span className="text-xs text-mutedText font-mono">/ 32 max</span>
+            <span className="text-xs text-mutedText font-mono">/ {maxPlayers} max</span>
           </div>
-          {/* Capacity Progress Bar */}
           <div className="w-full bg-white/[0.06] h-1.5 rounded-full mt-3 overflow-hidden">
             <div
               className="bg-accent h-full rounded-full transition-all duration-500 shadow-[0_0_8px_#A3E635]"
-              style={{ width: `${Math.max(2, (playerCount / 32) * 100)}%` }}
+              style={{ width: `${Math.max(2, (playerCount / maxPlayers) * 100)}%` }}
             />
           </div>
           <div className="text-[11px] text-mutedText mt-2 flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
-            <span>Dedicated instance ready</span>
+            <span>Click to manage players</span>
           </div>
-        </div>
+        </Link>
 
         {/* 3. VPS CPU & RAM */}
         <div className="glass-card rounded-2xl p-5 relative overflow-hidden group">
@@ -390,41 +434,36 @@ export function OverviewPage() {
           </div>
         </div>
 
-        {/* 4. Google Drive Cloud Backup */}
-        <a
-          href="/backups"
+        {/* 4. Cloud & Local Backups */}
+        <Link
+          to="/backups"
           className="glass-card rounded-2xl p-5 relative overflow-hidden group block hover:border-accent/40 transition-colors"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-secondaryText">Google Drive Cloud</span>
-            <span className={`p-2 rounded-xl ${gdrive?.connected ? 'bg-success/10 text-success border border-success/20' : 'bg-warning/10 text-warning border border-warning/20'}`}>
+            <span className="text-xs font-medium text-secondaryText">Backups & Cloud</span>
+            <span className={`p-2 rounded-xl ${gdrive?.connected ? 'bg-success/10 text-success border border-success/20' : 'bg-accent/10 text-accent border border-accent/20'}`}>
               <Cloud className="w-4 h-4" />
             </span>
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-xl font-extrabold text-white tracking-tight">
-              {gdrive?.connected ? 'Connected' : 'Not Linked'}
-            </span>
-            <span className="text-xs text-mutedText truncate font-mono">
-              {gdrive?.remote ? `${gdrive.remote}:/${gdrive.backupFolder || 'PalworldBackups'}` : 'Click to link'}
-            </span>
+          <div className="text-xl font-extrabold text-white tracking-tight whitespace-nowrap">
+            {gdrive?.connected ? 'Drive Linked' : 'VPS Local (3)'}
           </div>
-          <div className="text-[11px] text-mutedText mt-2 truncate">
-            {gdrive?.email ? (
-              <span className="text-accent font-medium">{gdrive.email}</span>
+          <div className="text-[11px] text-mutedText mt-1.5 truncate">
+            {gdrive?.connected ? (
+              <span className="text-accent font-medium">{gdrive.email || `${gdrive.remote}:/${gdrive.backupFolder || 'PalworldBackups'}`}</span>
             ) : (
-              <span>Click to connect Gmail for auto-backups</span>
+              <span>Auto-saving locally • Click to link Gmail</span>
             )}
           </div>
-          <div className="text-[11px] text-mutedText mt-1.5 truncate flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-accent" />
+          <div className="text-[11px] text-mutedText mt-2 truncate flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-accent flex-shrink-0" />
             <span>
               {schedule?.enabled
                 ? `Next: ${schedule.backup_time} (${schedule.timezone || 'UTC'})`
                 : 'Auto-backup paused'}
             </span>
           </div>
-        </a>
+        </Link>
       </div>
 
       {/* Main Details Grid: Live Telemetry & Automated Backup Health */}

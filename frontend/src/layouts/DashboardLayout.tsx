@@ -106,14 +106,14 @@ export function DashboardLayout() {
   };
 
   const navLinks = [
-    { to: '/', label: 'Overview', icon: LayoutDashboard },
-    { to: '/backups', label: 'Backups & Cloud', icon: Database },
-    { to: '/restore', label: 'Disaster Recovery', icon: RotateCcw },
-    { to: '/config', label: 'Configuration', icon: Sliders },
-    { to: '/players', label: 'Active Players', icon: Users },
-    { to: '/console', label: 'Live Console', icon: Terminal },
-    { to: '/files', label: 'File Manager', icon: FolderTree },
-    { to: '/monitoring', label: 'System Telemetry', icon: Activity },
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/backups', label: 'Backups', icon: Database },
+    { to: '/restore', label: 'Restore', icon: RotateCcw },
+    { to: '/config', label: 'Server Settings', icon: Sliders },
+    { to: '/players', label: 'Players', icon: Users },
+    { to: '/console', label: 'Console', icon: Terminal },
+    { to: '/files', label: 'Files', icon: FolderTree },
+    { to: '/monitoring', label: 'Monitoring', icon: Activity },
   ];
 
   return (
