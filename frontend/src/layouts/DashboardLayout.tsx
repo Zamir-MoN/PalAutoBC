@@ -117,7 +117,7 @@ export function DashboardLayout() {
   ];
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-primaryText">
+    <div className="flex h-screen w-screen overflow-hidden bg-transparent text-primaryText relative z-10">
       {/* Premium Desktop Sidebar */}
       <aside className="hidden md:flex flex-col w-64 border-r border-white/[0.06] bg-[#0C0E14]/90 backdrop-blur-xl flex-shrink-0 select-none z-30">
         {/* Brand Header */}

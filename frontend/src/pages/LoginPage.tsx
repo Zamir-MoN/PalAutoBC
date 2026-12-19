@@ -32,7 +32,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-background selection:bg-accent selection:text-black">
+    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-transparent relative z-10 selection:bg-accent selection:text-black">
       {/* Background glow effects */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
 

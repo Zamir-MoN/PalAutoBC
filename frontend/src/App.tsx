@@ -13,6 +13,7 @@ import { ConsolePage } from './pages/ConsolePage';
 import { FileManagerPage } from './pages/FileManagerPage';
 import { MonitoringPage } from './pages/MonitoringPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AmbientBackground } from './components/AmbientBackground';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,6 +40,7 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
+          <AmbientBackground />
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
