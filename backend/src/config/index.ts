@@ -54,6 +54,8 @@ export const config = {
   dbPath: process.env.DB_PATH || path.join(ROOT_DIR, 'data', 'database', 'palautobc.sqlite'),
   logsDir: path.join(ROOT_DIR, 'data', 'logs'),
   tempBackupDir: path.join(ROOT_DIR, 'data', 'temporary-backups'),
+  localBackupDir: process.env.LOCAL_BACKUP_DIR || path.join(ROOT_DIR, 'data', 'local-backups'),
+  localBackupRetention: parseInt(process.env.LOCAL_BACKUP_RETENTION || '3', 10),
   stagingDir: path.join(ROOT_DIR, 'data', 'staging'),
   publicDir: path.join(ROOT_DIR, 'public'),
 

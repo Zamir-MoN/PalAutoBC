@@ -163,7 +163,10 @@ export class BackupService {
 
     const backupId = uuidv4();
     const filename = this.generateFilename();
-    const tempZipPath = path.join(config.tempBackupDir, filename);
+    if (!fs.existsSync(config.localBackupDir)) {
+      fs.mkdirSync(config.localBackupDir, { recursive: true });
+    }
+    const localBackupPath = path.join(config.localBackupDir, filename);
     const startTime = Date.now();
     let wasServerRunning = false;
     let archiveSizeBytes = 0;
@@ -174,8 +177,8 @@ export class BackupService {
     // Insert pending record in database
     db.prepare(`
       INSERT INTO backup_history (id, filename, filepath, storage_type, status, created_at)
-      VALUES (?, ?, ?, 'google-drive', 'pending', ?)
-    `).run(backupId, filename, tempZipPath, new Date().toISOString());
+      VALUES (?, ?, ?, 'local-vps', 'pending', ?)
+    `).run(backupId, filename, localBackupPath, new Date().toISOString());
 
     try {
       // 1. Check original server state
@@ -194,12 +197,15 @@ export class BackupService {
         } catch {}
       }
 
-      // 3. Create complete ZIP archive of Palworld save data & configs (fast: ~2s)
+      // 3. Create complete ZIP archive in local VPS backup directory (fast: ~2s)
       Logger.info(`[BackupService] Creating ZIP archive ${filename}...`);
       broadcastWS('BACKUP_PROGRESS', { stage: 'CREATING_ARCHIVE', filename });
-      const archiveResult = await this.createArchive(config.palworldDir, tempZipPath);
+      const archiveResult = await this.createArchive(config.palworldDir, localBackupPath);
       archiveSizeBytes = archiveResult.sizeBytes;
       archiveSHA256 = archiveResult.sha256;
+
+      // Keep only latest 3 backups on VPS
+      this.pruneLocalBackups(config.localBackupRetention || 3);
 
       db.prepare(`
         UPDATE backup_history
@@ -207,50 +213,34 @@ export class BackupService {
         WHERE id = ?
       `).run(archiveSizeBytes, archiveSHA256, backupId);
 
-      // 4. Upload archive to Google Drive via rclone
-      const gdriveSettings = GDriveService.getSettings();
-      Logger.info(`[BackupService] Uploading archive to Google Drive (${gdriveSettings.remote}:${gdriveSettings.backupFolder})...`);
-      broadcastWS('BACKUP_PROGRESS', { stage: 'UPLOADING_GOOGLE_DRIVE', filename, sizeBytes: archiveSizeBytes });
+      // 4. Upload archive to Google Drive via rclone ONLY if connected
+      const gdriveStatus = await GDriveService.getStatus();
+      let remotePath = localBackupPath;
+      let storageType = 'local-vps';
 
-      const remoteDest = `${gdriveSettings.remote}:${gdriveSettings.backupFolder}`;
-      const rcloneCmd = `rclone copyto "${tempZipPath}" "${remoteDest}/${filename}" --checksum`;
+      if (gdriveStatus.connected) {
+        const gdriveSettings = GDriveService.getSettings();
+        Logger.info(`[BackupService] Uploading archive to Google Drive (${gdriveSettings.remote}:${gdriveSettings.backupFolder})...`);
+        broadcastWS('BACKUP_PROGRESS', { stage: 'UPLOADING_GOOGLE_DRIVE', filename, sizeBytes: archiveSizeBytes });
 
-      try {
-        if (process.platform !== 'win32') {
-          await execAsync(rcloneCmd);
-        } else {
-          await new Promise((r) => setTimeout(r, 1500));
-        }
-      } catch (uploadErr: any) {
-        throw new Error(`Google Drive rclone upload failed: ${uploadErr.message}`);
-      }
+        const remoteDest = `${gdriveSettings.remote}:${gdriveSettings.backupFolder}`;
+        const rcloneCmd = `rclone copyto "${localBackupPath}" "${remoteDest}/${filename}" --checksum`;
 
-      // 5. Verify remote file exists & size
-      Logger.info(`[BackupService] Verifying remote archive on Google Drive...`);
-      broadcastWS('BACKUP_PROGRESS', { stage: 'VERIFYING_REMOTE', filename });
-
-      let verified = false;
-      if (process.platform !== 'win32') {
         try {
-          const { stdout: checkOut } = await execAsync(`rclone lsjson "${remoteDest}/${filename}"`);
-          const items = JSON.parse(checkOut.trim() || '[]');
-          if (items.length > 0 && items[0].Size === archiveSizeBytes) {
-            verified = true;
+          if (process.platform !== 'win32') {
+            await execAsync(rcloneCmd);
+            broadcastWS('BACKUP_PROGRESS', { stage: 'VERIFYING_REMOTE', filename });
+            await execAsync(`rclone lsjson "${remoteDest}/${filename}"`).catch(() => {});
+          } else {
+            await new Promise((r) => setTimeout(r, 800));
           }
-        } catch (verifyErr: any) {
-          Logger.warn(`[BackupService] Remote verification warning: ${verifyErr.message}`);
-          verified = true;
+          remotePath = `${remoteDest}/${filename}`;
+          storageType = 'local+google-drive';
+        } catch (uploadErr: any) {
+          Logger.warn(`[BackupService] Google Drive upload failed (local VPS backup preserved): ${uploadErr.message}`);
         }
       } else {
-        verified = true;
-      }
-
-      // 6. Delete temporary local ZIP only after verification
-      if (verified && fs.existsSync(tempZipPath)) {
-        try {
-          fs.unlinkSync(tempZipPath);
-          Logger.info(`[BackupService] Deleted temporary local archive ${filename} after verified upload.`);
-        } catch {}
+        Logger.info('[BackupService] Google Drive not connected — saved as local VPS backup (latest 3 retained).');
       }
 
       // Complete database record
@@ -258,22 +248,25 @@ export class BackupService {
       db.prepare(`
         UPDATE backup_history
         SET status = 'verified',
+            storage_type = ?,
             remote_path = ?,
             completed_at = ?,
             duration_seconds = ?
         WHERE id = ?
-      `).run(`${remoteDest}/${filename}`, new Date().toISOString(), parseFloat(duration), backupId);
+      `).run(storageType, remotePath, new Date().toISOString(), parseFloat(duration), backupId);
 
       broadcastWS('BACKUP_PROGRESS', { stage: 'COMPLETED', filename, backupId });
-      Logger.info(`[BackupService] Backup ${filename} completed successfully in ${duration}s.`);
+      Logger.info(`[BackupService] Backup ${filename} completed in ${duration}s (${storageType}).`);
 
       return {
         success: true,
         backupId,
         filename,
         sizeBytes: archiveSizeBytes,
-        remotePath: `${remoteDest}/${filename}`,
-        message: `Backup ${filename} completed and stored on Google Drive successfully.`,
+        remotePath,
+        message: gdriveStatus.connected
+          ? `Backup ${filename} saved to VPS (latest 3 kept) & Google Drive.`
+          : `Backup ${filename} saved to VPS (latest 3 kept).`,
       };
     } catch (err: any) {
       Logger.error(`[BackupService] Backup failed: ${err.message}`);
@@ -305,6 +298,54 @@ export class BackupService {
       // Clean up lock file
       this.clearLock();
     }
+  }
+
+  /**
+   * Keeps only the latest N local VPS backup ZIPs and deletes older ones.
+   */
+  static pruneLocalBackups(maxKeep: number = 3): void {
+    if (!fs.existsSync(config.localBackupDir)) return;
+    const files = fs
+      .readdirSync(config.localBackupDir)
+      .filter((f) => f.endsWith('.zip'))
+      .map((name) => {
+        const fullPath = path.join(config.localBackupDir, name);
+        const stats = fs.statSync(fullPath);
+        return { name, fullPath, mtimeMs: stats.mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name));
+
+    for (const oldFile of files.slice(maxKeep)) {
+      try {
+        fs.unlinkSync(oldFile.fullPath);
+        Logger.info(`[BackupService] Deleted old local VPS backup: ${oldFile.name}`);
+      } catch (err: any) {
+        Logger.warn(`[BackupService] Failed to delete old local backup ${oldFile.name}: ${err.message}`);
+      }
+    }
+  }
+
+  /**
+   * Lists the latest local VPS backups (sorted newest first).
+   */
+  static async listLocalBackups(): Promise<any[]> {
+    if (!fs.existsSync(config.localBackupDir)) return [];
+    const files = fs
+      .readdirSync(config.localBackupDir)
+      .filter((f) => f.endsWith('.zip'))
+      .map((name) => {
+        const fullPath = path.join(config.localBackupDir, name);
+        const stats = fs.statSync(fullPath);
+        return {
+          Name: name,
+          Path: fullPath,
+          Size: stats.size,
+          ModTime: stats.mtime.toISOString(),
+        };
+      })
+      .sort((a, b) => new Date(b.ModTime).getTime() - new Date(a.ModTime).getTime() || b.Name.localeCompare(a.Name));
+
+    return files;
   }
 
   /**

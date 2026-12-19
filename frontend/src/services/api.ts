@@ -62,6 +62,7 @@ export const api = {
 
   // Backups
   getBackupHistory: () => request<any[]>('/backup/history'),
+  getLocalBackups: () => request<any[]>('/backup/local'),
   getRemoteBackups: () => request<any[]>('/backup/remote'),
   runBackup: () => request<any>('/backup/run', { method: 'POST' }),
   unlockBackup: () => request<any>('/backup/unlock', { method: 'POST' }),

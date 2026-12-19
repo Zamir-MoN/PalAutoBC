@@ -29,6 +29,7 @@ export function BackupsPage() {
   const { subscribe } = useWebSocket();
 
   const [history, setHistory] = useState<BackupHistoryItem[]>([]);
+  const [localBackups, setLocalBackups] = useState<RemoteBackup[]>([]);
   const [remoteBackups, setRemoteBackups] = useState<RemoteBackup[]>([]);
   const [schedule, setSchedule] = useState<BackupSchedule | null>(null);
   const [scheduleTime, setScheduleTime] = useState('03:00');
@@ -65,12 +66,14 @@ export function BackupsPage() {
 
   const loadData = async () => {
     try {
-      const [hist, rem, sched, gdrive] = await Promise.all([
+      const [hist, loc, rem, sched, gdrive] = await Promise.all([
         api.getBackupHistory(),
+        api.getLocalBackups().catch(() => []),
         api.getRemoteBackups(),
         api.getScheduler(),
         api.getGDriveStatus().catch(() => null),
       ]);
+      setLocalBackups(Array.isArray(loc) ? loc : []);
       if (gdrive) {
         setGdriveStatus(gdrive);
         setGdriveEmail(gdrive.email || '');
@@ -637,6 +640,70 @@ export function BackupsPage() {
             </button>
           </div>
         </form>
+      </div>
+
+      {/* Local VPS Backups Table (Default: Keeps Latest 3) */}
+      <div className="glass-panel rounded-2xl p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-accent" />
+              Local VPS Backups (Auto-Retention: Latest 3)
+            </h2>
+            <p className="text-[11px] text-mutedText mt-0.5">
+              Every manual or daily auto-backup saves here by default. Older local archives are automatically deleted to save VPS disk space.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-mutedText bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/[0.06]">
+            Stored on VPS: {localBackups.length} / 3
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-white/[0.06] text-mutedText font-medium">
+                <th className="pb-3 pl-3">Archive Name</th>
+                <th className="pb-3">Size</th>
+                <th className="pb-3">Created</th>
+                <th className="pb-3 pr-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.04] font-mono">
+              {localBackups.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-8 text-center text-mutedText font-sans">
+                    No local VPS backups yet. Click "Create Backup Now" to create one.
+                  </td>
+                </tr>
+              ) : (
+                localBackups.map((b) => (
+                  <tr key={b.Name} className="hover:bg-white/[0.03] transition-colors group">
+                    <td className="py-3.5 pl-3 font-semibold text-white flex items-center gap-2.5">
+                      <div className="p-1 rounded-md bg-accent/10 border border-accent/20 text-accent">
+                        <Database className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="group-hover:text-accent transition-colors">{b.Name}</span>
+                    </td>
+                    <td className="py-3.5 text-secondaryText">{formatBytes(b.Size)}</td>
+                    <td className="py-3.5 text-mutedText">{new Date(b.ModTime).toLocaleString()}</td>
+                    <td className="py-3.5 pr-3 text-right font-sans">
+                      <a
+                        href={api.getDownloadBackupUrl(b.Name)}
+                        download={b.Name}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-black hover:bg-accent-hover text-xs font-semibold transition-all shadow-sm"
+                        title="Download directly to your computer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download</span>
+                      </a>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Google Drive Archives Table */}

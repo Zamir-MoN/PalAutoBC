@@ -15,6 +15,9 @@ if (!fs.existsSync(config.logsDir)) {
 if (!fs.existsSync(config.tempBackupDir)) {
   fs.mkdirSync(config.tempBackupDir, { recursive: true });
 }
+if (!fs.existsSync(config.localBackupDir)) {
+  fs.mkdirSync(config.localBackupDir, { recursive: true });
+}
 if (!fs.existsSync(config.stagingDir)) {
   fs.mkdirSync(config.stagingDir, { recursive: true });
 }

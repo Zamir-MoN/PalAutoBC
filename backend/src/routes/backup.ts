@@ -19,6 +19,11 @@ router.get('/history', async (req: AuthenticatedRequest, res: Response) => {
   res.json(history);
 });
 
+router.get('/local', async (req: AuthenticatedRequest, res: Response) => {
+  const localBackups = await BackupService.listLocalBackups();
+  res.json(localBackups);
+});
+
 router.get('/remote', async (req: AuthenticatedRequest, res: Response) => {
   const remoteBackups = await BackupService.listRemoteBackups();
   res.json(remoteBackups);
@@ -48,6 +53,12 @@ router.get('/download/:filename', async (req: AuthenticatedRequest, res: Respons
 
     if (!fs.existsSync(config.tempBackupDir)) {
       fs.mkdirSync(config.tempBackupDir, { recursive: true });
+    }
+
+    const localSavedPath = path.join(config.localBackupDir, filename);
+    if (fs.existsSync(localSavedPath)) {
+      res.download(localSavedPath, filename);
+      return;
     }
 
     const tempLocalPath = path.join(config.tempBackupDir, filename);
