@@ -255,7 +255,17 @@ export class BackupService {
         WHERE id = ?
       `).run(storageType, remotePath, new Date().toISOString(), parseFloat(duration), backupId);
 
-      broadcastWS('BACKUP_PROGRESS', { stage: 'COMPLETED', filename, backupId });
+      const successMessage = gdriveStatus.connected
+        ? `Backup ${filename} saved to VPS (latest 3 kept) & Google Drive.`
+        : `Backup ${filename} saved to VPS (latest 3 kept).`;
+
+      broadcastWS('BACKUP_PROGRESS', {
+        stage: 'COMPLETED',
+        filename,
+        backupId,
+        storageType,
+        message: successMessage,
+      });
       Logger.info(`[BackupService] Backup ${filename} completed in ${duration}s (${storageType}).`);
 
       return {
@@ -264,9 +274,7 @@ export class BackupService {
         filename,
         sizeBytes: archiveSizeBytes,
         remotePath,
-        message: gdriveStatus.connected
-          ? `Backup ${filename} saved to VPS (latest 3 kept) & Google Drive.`
-          : `Backup ${filename} saved to VPS (latest 3 kept).`,
+        message: successMessage,
       };
     } catch (err: any) {
       Logger.error(`[BackupService] Backup failed: ${err.message}`);

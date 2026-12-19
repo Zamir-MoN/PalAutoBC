@@ -117,7 +117,7 @@ export function BackupsPage() {
       } else if (payload.stage === 'COMPLETED') {
         setIsRunningBackup(false);
         setBackupStage('');
-        setSuccessMsg(`Backup ${payload.filename} completed and stored on Google Drive successfully!`);
+        setSuccessMsg(payload.message || `Backup ${payload.filename} completed successfully!`);
         loadData();
       } else if (payload.stage === 'FAILED') {
         setIsRunningBackup(false);

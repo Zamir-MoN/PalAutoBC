@@ -18,7 +18,7 @@ export function RestorePage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { subscribe } = useWebSocket();
 
-  const [remoteBackups, setRemoteBackups] = useState<RemoteBackup[]>([]);
+  const [backupOptions, setBackupOptions] = useState<(RemoteBackup & { sourceLabel: string })[]>([]);
   const [selectedBackup, setSelectedBackup] = useState<string>('');
   const [confirmationInput, setConfirmationInput] = useState<string>('');
   const [isRestoring, setIsRestoring] = useState(false);
@@ -28,25 +28,50 @@ export function RestorePage() {
 
   useEffect(() => {
     animatePageEntrance(containerRef.current);
-    api.getRemoteBackups().then((res) => {
-      const list = (Array.isArray(res) ? res : []).sort((a: any, b: any) => {
-        const timeA = new Date(a.ModTime || 0).getTime();
-        const timeB = new Date(b.ModTime || 0).getTime();
-        if (timeA !== timeB) return timeB - timeA;
-        return b.Name.localeCompare(a.Name);
-      });
-      setRemoteBackups(list);
-      if (list.length > 0) {
-        setSelectedBackup(list[0].Name);
-      }
-    }).catch(() => {});
+    Promise.all([
+      api.getLocalBackups().catch(() => []),
+      api.getRemoteBackups().catch(() => []),
+    ])
+      .then(([localRes, remoteRes]) => {
+        const byName = new Map<string, RemoteBackup & { sourceLabel: string }>();
+
+        for (const item of Array.isArray(localRes) ? localRes : []) {
+          byName.set(item.Name, { ...item, sourceLabel: 'VPS Local' });
+        }
+
+        for (const item of Array.isArray(remoteRes) ? remoteRes : []) {
+          const existing = byName.get(item.Name);
+          if (existing) {
+            existing.sourceLabel = 'VPS + Google Drive';
+          } else {
+            byName.set(item.Name, { ...item, sourceLabel: 'Google Drive' });
+          }
+        }
+
+        const merged = Array.from(byName.values()).sort((a, b) => {
+          const timeA = new Date(a.ModTime || 0).getTime();
+          const timeB = new Date(b.ModTime || 0).getTime();
+          if (timeA !== timeB) return timeB - timeA;
+          return b.Name.localeCompare(a.Name);
+        });
+
+        setBackupOptions(merged);
+        if (merged.length > 0) {
+          setSelectedBackup(merged[0].Name);
+        }
+      })
+      .catch(() => {});
 
     const unsub = subscribe('RESTORE_PROGRESS', (payload: any) => {
       if (payload.stage === 'INITIATING') {
         setIsRestoring(true);
         setRestoreStage('Initiating disaster recovery pipeline...');
       } else if (payload.stage === 'DOWNLOADING_REMOTE') {
-        setRestoreStage('Downloading backup archive from Google Drive...');
+        setRestoreStage(
+          payload.source === 'local'
+            ? 'Copying local VPS backup archive to staging...'
+            : 'Downloading backup archive from Google Drive...'
+        );
       } else if (payload.stage === 'VALIDATING_INTEGRITY') {
         setRestoreStage('Extracting to staging and validating Level.sav save game data...');
       } else if (payload.stage === 'STOPPING_SERVER') {
@@ -165,18 +190,24 @@ export function RestorePage() {
       {/* Restoration Execution Form */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-5">
         <div>
-          <label className="block text-xs font-semibold text-white mb-2">Select Google Drive Backup Archive</label>
+          <label className="block text-xs font-semibold text-white mb-2">
+            Select Backup Archive (VPS Local or Google Drive)
+          </label>
           <select
             value={selectedBackup}
             onChange={(e) => setSelectedBackup(e.target.value)}
-            disabled={isRestoring}
+            disabled={isRestoring || backupOptions.length === 0}
             className="w-full bg-secondary border border-border rounded-lg px-3 py-2.5 text-xs text-white focus:outline-none focus:border-accent font-mono"
           >
-            {remoteBackups.map((b) => (
-              <option key={b.Name} value={b.Name}>
-                {b.Name} — ({formatBytes(b.Size)}) — {new Date(b.ModTime).toLocaleDateString()}
-              </option>
-            ))}
+            {backupOptions.length === 0 ? (
+              <option value="">No backups available yet — create a backup first</option>
+            ) : (
+              backupOptions.map((b) => (
+                <option key={b.Name} value={b.Name}>
+                  [{b.sourceLabel}] {b.Name} — ({formatBytes(b.Size)}) — {new Date(b.ModTime).toLocaleDateString()}
+                </option>
+              ))
+            )}
           </select>
         </div>
 

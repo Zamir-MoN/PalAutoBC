@@ -9,6 +9,7 @@ import { db } from '../../database/index.js';
 import { Logger } from '../../utils/logger.js';
 import { ServerService } from '../server/serverService.js';
 import { BackupService } from '../backup/backupService.js';
+import { GDriveService } from '../gdrive/gdriveService.js';
 import { broadcastWS } from '../../services/websocket.js';
 
 const execAsync = util.promisify(exec);
@@ -42,25 +43,36 @@ export class RestoreService {
     `).run(restoreId, filename, new Date().toISOString());
 
     try {
-      // 1. Download archive from Google Drive to staging directory
-      Logger.info(`[RestoreService] Fetching ${filename} from Google Drive to staging...`);
-      broadcastWS('RESTORE_PROGRESS', { stage: 'DOWNLOADING_REMOTE', filename });
-
-      if (process.platform !== 'win32') {
-        const remoteSource = `${config.rcloneRemote}:${config.rcloneBackupFolder}/${filename}`;
-        await execAsync(`rclone copyto "${remoteSource}" "${downloadDest}"`);
+      // 1. Fetch archive from local VPS backup directory first, else Google Drive
+      const localSource = path.join(config.localBackupDir, filename);
+      if (fs.existsSync(localSource)) {
+        Logger.info(`[RestoreService] Using local VPS backup ${filename} for staging...`);
+        broadcastWS('RESTORE_PROGRESS', { stage: 'DOWNLOADING_REMOTE', filename, source: 'local' });
+        if (!fs.existsSync(config.stagingDir)) {
+          fs.mkdirSync(config.stagingDir, { recursive: true });
+        }
+        fs.copyFileSync(localSource, downloadDest);
       } else {
-        // Dev fallback: create a dummy zip if not present
-        if (!fs.existsSync(downloadDest)) {
-          const zip = new AdmZip();
-          zip.addFile('PalServer.sh', Buffer.from('#!/bin/bash\necho "Running PalServer"'));
-          zip.addFile('Pal/Saved/SaveGames/Level.sav', Buffer.from('Mock Palworld World Level Save Data'));
-          zip.writeZip(downloadDest);
+        Logger.info(`[RestoreService] Fetching ${filename} from Google Drive to staging...`);
+        broadcastWS('RESTORE_PROGRESS', { stage: 'DOWNLOADING_REMOTE', filename, source: 'gdrive' });
+
+        if (process.platform !== 'win32') {
+          const gdriveSettings = GDriveService.getSettings();
+          const remoteSource = `${gdriveSettings.remote}:${gdriveSettings.backupFolder}/${filename}`;
+          await execAsync(`rclone copyto "${remoteSource}" "${downloadDest}"`);
+        } else {
+          // Dev fallback: create a dummy zip if not present
+          if (!fs.existsSync(downloadDest)) {
+            const zip = new AdmZip();
+            zip.addFile('PalServer.sh', Buffer.from('#!/bin/bash\necho "Running PalServer"'));
+            zip.addFile('Pal/Saved/SaveGames/Level.sav', Buffer.from('Mock Palworld World Level Save Data'));
+            zip.writeZip(downloadDest);
+          }
         }
       }
 
       if (!fs.existsSync(downloadDest)) {
-        throw new Error(`Failed to download backup archive from Google Drive: ${filename}`);
+        throw new Error(`Backup archive not found on VPS or Google Drive: ${filename}`);
       }
 
       // 2. Unpack into staging directory and verify structural integrity
