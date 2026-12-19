@@ -60,6 +60,8 @@ export function BackupsPage() {
   const [callbackUrl, setCallbackUrl] = useState('');
   const [startingOAuth, setStartingOAuth] = useState(false);
   const [showManualToken, setShowManualToken] = useState(false);
+  const [customClientId, setCustomClientId] = useState('');
+  const [customClientSecret, setCustomClientSecret] = useState('');
 
   const loadData = async () => {
     try {
@@ -231,7 +233,10 @@ export function BackupsPage() {
     setSuccessMsg('');
     setStartingOAuth(true);
     try {
-      const res = await api.startGDriveOAuth();
+      const res = await api.startGDriveOAuth({
+        clientId: customClientId || undefined,
+        clientSecret: customClientSecret || undefined,
+      });
       setOauthUrl(res.authUrl);
       window.open(res.authUrl, '_blank', 'noopener,noreferrer');
     } catch (err: any) {
@@ -463,6 +468,33 @@ export function BackupsPage() {
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>{startingOAuth ? 'Opening Google...' : 'Sign in with Google'}</span>
                 </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-medium text-secondaryText mb-1">
+                    Custom Google Client ID <span className="text-mutedText">(fixes 403 rate_limit_exceeded)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={customClientId}
+                    onChange={(e) => setCustomClientId(e.target.value)}
+                    placeholder="Optional: xxxxx.apps.googleusercontent.com"
+                    className="w-full bg-black/50 border border-white/[0.08] focus:border-accent rounded-xl px-3 py-1.5 text-xs text-white font-mono focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-secondaryText mb-1">
+                    Custom Google Client Secret <span className="text-mutedText">(Optional)</span>
+                  </label>
+                  <input
+                    type="password"
+                    value={customClientSecret}
+                    onChange={(e) => setCustomClientSecret(e.target.value)}
+                    placeholder="Optional: GOCSPX-..."
+                    className="w-full bg-black/50 border border-white/[0.08] focus:border-accent rounded-xl px-3 py-1.5 text-xs text-white font-mono focus:outline-none"
+                  />
+                </div>
               </div>
 
               {oauthUrl && (

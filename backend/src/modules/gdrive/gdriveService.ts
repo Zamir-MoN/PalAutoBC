@@ -15,6 +15,8 @@ interface ActiveOAuthSession {
   tokenJson: string | null;
   error: string | null;
   createdAt: number;
+  clientId?: string;
+  clientSecret?: string;
 }
 
 export interface GDriveSettings {
@@ -62,7 +64,7 @@ export class GDriveService {
     });
   }
 
-  static async startOAuth(): Promise<{ authUrl: string }> {
+  static async startOAuth(clientId?: string, clientSecret?: string): Promise<{ authUrl: string }> {
     if (process.platform === 'win32') {
       return {
         authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=simulated-dev-mode',
@@ -76,7 +78,15 @@ export class GDriveService {
       this.activeOAuth = null;
     }
 
-    const proc = spawn('rclone', ['authorize', 'drive', '--auth-no-open-browser'], {
+    const args = ['authorize', 'drive'];
+    const cleanId = clientId?.trim();
+    const cleanSecret = clientSecret?.trim();
+    if (cleanId && cleanSecret) {
+      args.push(cleanId, cleanSecret);
+    }
+    args.push('--auth-no-open-browser');
+
+    const proc = spawn('rclone', args, {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -88,6 +98,8 @@ export class GDriveService {
       tokenJson: null,
       error: null,
       createdAt: Date.now(),
+      clientId: cleanId,
+      clientSecret: cleanSecret,
     };
     this.activeOAuth = session;
 
@@ -175,6 +187,9 @@ export class GDriveService {
       await new Promise((r) => setTimeout(r, 250));
     }
 
+    const sessionClientId = session.clientId;
+    const sessionClientSecret = session.clientSecret;
+
     try {
       session.proc.kill('SIGKILL');
     } catch {}
@@ -189,6 +204,8 @@ export class GDriveService {
       remoteName: params.remoteName,
       backupFolder: params.backupFolder,
       tokenJson,
+      clientId: sessionClientId,
+      clientSecret: sessionClientSecret,
     });
   }
 
@@ -315,6 +332,8 @@ export class GDriveService {
     remoteName?: string;
     backupFolder?: string;
     tokenJson?: string;
+    clientId?: string;
+    clientSecret?: string;
   }) {
     const remoteName = (params.remoteName || 'gdrive').trim();
     const backupFolder = (params.backupFolder || 'PalworldBackups').trim().replace(/^\/+|\/+$/g, '');
@@ -330,11 +349,12 @@ export class GDriveService {
     if (process.platform !== 'win32') {
       if (params.tokenJson && params.tokenJson.trim().length > 0) {
         const compactToken = this.extractTokenJson(params.tokenJson);
-        await execFileAsync(
-          'rclone',
-          ['config', 'create', remoteName, 'drive', 'token', compactToken, '--non-interactive'],
-          { timeout: 20000 }
-        );
+        const createArgs = ['config', 'create', remoteName, 'drive'];
+        if (params.clientId?.trim() && params.clientSecret?.trim()) {
+          createArgs.push('client_id', params.clientId.trim(), 'client_secret', params.clientSecret.trim());
+        }
+        createArgs.push('token', compactToken, '--non-interactive');
+        await execFileAsync('rclone', createArgs, { timeout: 20000 });
       }
 
       // Verify remote & ensure backup folder exists

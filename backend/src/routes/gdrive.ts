@@ -13,7 +13,8 @@ router.get('/status', async (req: AuthenticatedRequest, res: Response) => {
 
 router.post('/oauth/start', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const result = await GDriveService.startOAuth();
+    const { clientId, clientSecret } = req.body || {};
+    const result = await GDriveService.startOAuth(clientId, clientSecret);
     res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'Failed to start Google Sign-In.' });
