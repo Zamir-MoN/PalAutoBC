@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Sliders,
   Save,
@@ -10,11 +10,33 @@ import {
   Eye,
   EyeOff,
   Zap,
-  Clock,
+  Globe,
+  Swords,
+  Users,
+  Cpu,
+  HeartPulse,
+  Search,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { ConfigSnapshot } from '../types';
 import { animatePageEntrance } from '../animations/gsap';
+import {
+  PALWORLD_SETTINGS_SCHEMA,
+  SCHEMA_KEY_SET,
+  SettingFieldDef,
+} from '../data/palworldSettingsSchema';
+
+const CATEGORY_ICONS: Record<string, React.ReactNode> = {
+  general: <Shield className="w-4 h-4 text-accent" />,
+  survival: <HeartPulse className="w-4 h-4 text-accent" />,
+  pals: <Zap className="w-4 h-4 text-accent" />,
+  combat: <Swords className="w-4 h-4 text-accent" />,
+  world: <Globe className="w-4 h-4 text-accent" />,
+  guilds: <Users className="w-4 h-4 text-accent" />,
+  performance: <Cpu className="w-4 h-4 text-accent" />,
+};
 
 export function ConfigPage() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -22,6 +44,8 @@ export function ConfigPage() {
   const [rawIni, setRawIni] = useState<string>('');
   const [snapshots, setSnapshots] = useState<ConfigSnapshot[]>([]);
   const [activeTab, setActiveTab] = useState<'visual' | 'raw'>('visual');
+  const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -78,7 +102,6 @@ export function ConfigPage() {
         res = await api.updateConfigSettings({ settings });
       }
       setMessage(res.message);
-      // Reload both parsed and raw to sync
       const [newConfig, snaps] = await Promise.all([
         api.getConfigSettings().catch(() => ({ raw: '', parsed: {} })),
         api.getConfigSnapshots().catch(() => []),
@@ -104,12 +127,117 @@ export function ConfigPage() {
     }
   };
 
+  const extraKeys = useMemo(() => {
+    return Object.keys(settings)
+      .filter((k) => !SCHEMA_KEY_SET.has(k))
+      .sort();
+  }, [settings]);
+
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return PALWORLD_SETTINGS_SCHEMA.filter(
+      (cat) => activeCategory === 'all' || cat.id === activeCategory
+    )
+      .map((cat) => {
+        if (!q) return cat;
+        const matchingFields = cat.fields.filter(
+          (f) =>
+            f.label.toLowerCase().includes(q) ||
+            f.key.toLowerCase().includes(q) ||
+            (f.hint && f.hint.toLowerCase().includes(q))
+        );
+        return { ...cat, fields: matchingFields };
+      })
+      .filter((cat) => cat.fields.length > 0);
+  }, [activeCategory, searchQuery]);
+
+  const filteredExtraKeys = useMemo(() => {
+    if (activeCategory !== 'all' && activeCategory !== 'extra') return [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return extraKeys;
+    return extraKeys.filter((k) => k.toLowerCase().includes(q));
+  }, [extraKeys, activeCategory, searchQuery]);
+
+  const renderField = (field: SettingFieldDef) => {
+    const rawValue = settings[field.key];
+    const value = rawValue !== undefined ? rawValue : field.defaultValue;
+
+    if (field.type === 'boolean') {
+      return (
+        <label
+          key={field.key}
+          className="flex items-center justify-between gap-3 p-3 rounded-xl bg-secondary/70 border border-border/70 hover:border-accent/40 transition-colors cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-white truncate">{field.label}</div>
+            <div className="text-[10px] text-mutedText font-mono truncate">{field.key}</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(value)}
+            onChange={(e) => handleChange(field.key, e.target.checked)}
+            className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0 flex-shrink-0"
+          />
+        </label>
+      );
+    }
+
+    return (
+      <div key={field.key} className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="block text-xs font-medium text-secondaryText truncate" title={field.label}>
+            {field.label}
+          </label>
+          <span className="text-[10px] text-mutedText/70 font-mono truncate">{field.key}</span>
+        </div>
+
+        {field.type === 'select' && field.options ? (
+          <select
+            value={String(value)}
+            onChange={(e) => handleChange(field.key, e.target.value)}
+            className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
+          >
+            {field.options.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        ) : field.type === 'number' ? (
+          <input
+            type="number"
+            step={field.step ?? 'any'}
+            min={field.min}
+            max={field.max}
+            value={value === '' ? '' : Number(value)}
+            onChange={(e) =>
+              handleChange(field.key, e.target.value === '' ? 0 : Number(e.target.value))
+            }
+            className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
+          />
+        ) : (
+          <input
+            type={field.type === 'password' && !showPasswords ? 'password' : 'text'}
+            value={String(value ?? '')}
+            onChange={(e) => handleChange(field.key, e.target.value)}
+            placeholder={field.placeholder}
+            className={`w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent ${
+              field.key === 'CrossplayPlatforms' || field.key === 'PublicIP' ? 'font-mono' : ''
+            }`}
+          />
+        )}
+
+        {field.hint && <span className="block text-[10px] text-mutedText">{field.hint}</span>}
+      </div>
+    );
+  };
+
   if (loading) {
     return <div className="text-xs text-mutedText p-6">Loading Palworld server configuration...</div>;
   }
 
   return (
-    <div ref={containerRef} className="space-y-6 max-w-5xl mx-auto">
+    <div ref={containerRef} className="space-y-6 max-w-6xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -118,11 +246,10 @@ export function ConfigPage() {
             Server Configuration Editor
           </h1>
           <p className="text-xs text-mutedText mt-0.5">
-            PalWorldSettings.ini parameters, stamina/weight multipliers, and version snapshot history
+            All PalWorldSettings.ini parameters, multipliers, combat/world rules, and version snapshot history
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {/* Mode Switcher */}
           <div className="flex bg-secondary p-1 rounded-lg border border-border">
             <button
               type="button"
@@ -172,7 +299,6 @@ export function ConfigPage() {
       )}
 
       {activeTab === 'raw' ? (
-        /* Raw INI Text Editor */
         <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -184,7 +310,7 @@ export function ConfigPage() {
           <textarea
             value={rawIni}
             onChange={(e) => setRawIni(e.target.value)}
-            rows={12}
+            rows={14}
             className="w-full bg-secondary border border-border rounded-lg p-3 text-xs text-white font-mono focus:outline-none focus:border-accent leading-relaxed resize-y"
             placeholder="[/Script/Pal.PalGameWorldSettings]&#10;OptionSettings=(...)"
           />
@@ -193,402 +319,159 @@ export function ConfigPage() {
           </p>
         </div>
       ) : (
-        /* Visual Form Sections */
         <div className="space-y-6">
-          {/* 1. General & Security */}
-          <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
-              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Shield className="w-4 h-4 text-accent" />
-                General & Authentication
-              </h2>
+          {/* Search & Category Filter Bar */}
+          <div className="glass-panel rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-mutedText absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search all server settings by name or INI key (e.g. Stamina, Egg, PvP, RCON, Drop)..."
+                  className="w-full bg-secondary border border-border rounded-lg pl-9 pr-8 py-2 text-xs text-white focus:outline-none focus:border-accent"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-mutedText hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => setShowPasswords(!showPasswords)}
-                className="text-xs text-mutedText hover:text-white flex items-center gap-1"
+                className="px-3 py-2 rounded-lg bg-secondary border border-border text-xs text-mutedText hover:text-white flex items-center gap-1.5 self-start sm:self-auto"
               >
                 {showPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 <span>{showPasswords ? 'Hide Passwords' : 'Show Passwords'}</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Server Name</label>
-                <input
-                  type="text"
-                  value={settings.ServerName ?? ''}
-                  onChange={(e) => handleChange('ServerName', e.target.value)}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Server Description</label>
-                <input
-                  type="text"
-                  value={settings.ServerDescription ?? ''}
-                  onChange={(e) => handleChange('ServerDescription', e.target.value)}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Server Password (Join Password)</label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  value={settings.ServerPassword ?? ''}
-                  onChange={(e) => handleChange('ServerPassword', e.target.value)}
-                  placeholder="Optional join password"
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Admin Password (RCON / Admin)</label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  value={settings.AdminPassword ?? ''}
-                  onChange={(e) => handleChange('AdminPassword', e.target.value)}
-                  placeholder="Admin password"
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Max Players</label>
-                <input
-                  type="number"
-                  value={settings.ServerPlayerMaxNum ?? 32}
-                  onChange={(e) => handleChange('ServerPlayerMaxNum', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Public Game Port</label>
-                <input
-                  type="number"
-                  value={settings.PublicPort ?? 8211}
-                  onChange={(e) => handleChange('PublicPort', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Crossplay Platforms</label>
-                <input
-                  type="text"
-                  value={settings.CrossplayPlatforms ?? '(Steam,Xbox,PS5,Mac)'}
-                  onChange={(e) => handleChange('CrossplayPlatforms', e.target.value)}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-6 pt-3">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.RCONEnabled)}
-                    onChange={(e) => handleChange('RCONEnabled', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Enable RCON</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.bAllowClientMod)}
-                    onChange={(e) => handleChange('bAllowClientMod', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Allow Client Mods</span>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Survival, Stamina & Item Rates */}
-          <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
-            <h2 className="text-sm font-semibold text-white border-b border-border/60 pb-3 flex items-center gap-2">
-              <Zap className="w-4 h-4 text-accent" />
-              Survival, Stamina & Weight Rates
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Item Weight Multiplier</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={settings.ItemWeightRate ?? 0.2}
-                  onChange={(e) => handleChange('ItemWeightRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-                <span className="text-[10px] text-mutedText">0.2 = items weigh 80% less</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Player Stamina Decrease Rate</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={settings.PlayerStaminaDecreaceRate ?? 0.1}
-                  onChange={(e) => handleChange('PlayerStaminaDecreaceRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-                <span className="text-[10px] text-mutedText">0.1 = stamina lasts 10x longer</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Pal Stamina Decrease Rate</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={settings.PalStaminaDecreaceRate ?? 0.1}
-                  onChange={(e) => handleChange('PalStaminaDecreaceRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-                <span className="text-[10px] text-mutedText">0.1 = mounts sprint 10x longer</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Pal Hunger / Stomach Drain</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.PalStomachDecreaceRate ?? 0.5}
-                  onChange={(e) => handleChange('PalStomachDecreaceRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Egg Hatching Time (Hours)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={settings.PalEggDefaultHatchingTime ?? 0.0}
-                  onChange={(e) => handleChange('PalEggDefaultHatchingTime', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-                <span className="text-[10px] text-mutedText">0.0 = instant egg incubation</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Food Spoil Multiplier</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.ItemCorruptionMultiplier ?? 0.0}
-                  onChange={(e) => handleChange('ItemCorruptionMultiplier', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-                <span className="text-[10px] text-mutedText">0.0 = food never spoils</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Death Penalty</label>
-                <select
-                  value={settings.DeathPenalty ?? 'None'}
-                  onChange={(e) => handleChange('DeathPenalty', e.target.value)}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveCategory('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  activeCategory === 'all'
+                    ? 'bg-accent text-black font-semibold'
+                    : 'bg-secondary text-mutedText hover:text-white border border-border/60'
+                }`}
+              >
+                All Categories
+              </button>
+              {PALWORLD_SETTINGS_SCHEMA.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                    activeCategory === cat.id
+                      ? 'bg-accent text-black font-semibold'
+                      : 'bg-secondary text-mutedText hover:text-white border border-border/60'
+                  }`}
                 >
-                  <option value="None">None (Keep all items & equipment)</option>
-                  <option value="Item">Item (Drop only inventory items)</option>
-                  <option value="ItemAndEquipment">ItemAndEquipment (Drop items + gear)</option>
-                  <option value="All">All (Drop items, gear, and Pals)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Supply Drop Interval (Min)</label>
-                <input
-                  type="number"
-                  value={settings.SupplyDropSpan ?? 180}
-                  onChange={(e) => handleChange('SupplyDropSpan', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Pal Auto HP Regeneration</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.PalAutoHPRegeneRate ?? 1.0}
-                  onChange={(e) => handleChange('PalAutoHPRegeneRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
+                  {cat.title}
+                </button>
+              ))}
+              {extraKeys.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveCategory('extra')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                    activeCategory === 'extra'
+                      ? 'bg-accent text-black font-semibold'
+                      : 'bg-secondary text-mutedText hover:text-white border border-border/60'
+                  }`}
+                >
+                  Additional INI ({extraKeys.length})
+                </button>
+              )}
             </div>
           </div>
 
-          {/* 3. Multipliers & Spawns */}
-          <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
-            <h2 className="text-sm font-semibold text-white border-b border-border/60 pb-3 flex items-center gap-2">
-              <Zap className="w-4 h-4 text-accent" />
-              Gameplay & Multipliers
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">EXP Rate Multiplier</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.ExpRate ?? 1.0}
-                  onChange={(e) => handleChange('ExpRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
+          {/* Categorized Settings Sections */}
+          {filteredCategories.map((cat) => {
+            const valueFields = cat.fields.filter((f) => f.type !== 'boolean');
+            const boolFields = cat.fields.filter((f) => f.type === 'boolean');
 
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Pal Capture Rate</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.PalCaptureRate ?? 1.0}
-                  onChange={(e) => handleChange('PalCaptureRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
+            return (
+              <div key={cat.id} className="glass-panel rounded-2xl p-6 shadow-sm space-y-5">
+                <div className="border-b border-border/60 pb-3">
+                  <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                    {CATEGORY_ICONS[cat.id] || <Sliders className="w-4 h-4 text-accent" />}
+                    {cat.title}
+                  </h2>
+                  <p className="text-[11px] text-mutedText mt-0.5">{cat.description}</p>
+                </div>
 
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Pal Spawn Multiplier</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.PalSpawnNumRate ?? 1.0}
-                  onChange={(e) => handleChange('PalSpawnNumRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
+                {valueFields.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {valueFields.map(renderField)}
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Work Speed Multiplier</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.WorkSpeedRate ?? 1.0}
-                  onChange={(e) => handleChange('WorkSpeedRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
+                {boolFields.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                    {boolFields.map(renderField)}
+                  </div>
+                )}
               </div>
+            );
+          })}
 
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Day Time Speed Rate</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.DayTimeSpeedRate ?? 1.0}
-                  onChange={(e) => handleChange('DayTimeSpeedRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
+          {/* Any Additional / Custom INI Keys present in PalWorldSettings.ini */}
+          {filteredExtraKeys.length > 0 && (
+            <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
+              <div className="border-b border-border/60 pb-3">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-accent" />
+                  Additional INI Parameters
+                </h2>
+                <p className="text-[11px] text-mutedText mt-0.5">
+                  Extra parameters detected in your PalWorldSettings.ini file.
+                </p>
               </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Night Time Speed Rate</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={settings.NightTimeSpeedRate ?? 1.0}
-                  onChange={(e) => handleChange('NightTimeSpeedRate', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredExtraKeys.map((key) => {
+                  const val = settings[key];
+                  if (typeof val === 'boolean') {
+                    return renderField({
+                      key,
+                      label: key,
+                      type: 'boolean',
+                      defaultValue: val,
+                    });
+                  }
+                  if (typeof val === 'number') {
+                    return renderField({
+                      key,
+                      label: key,
+                      type: 'number',
+                      defaultValue: val,
+                    });
+                  }
+                  return renderField({
+                    key,
+                    label: key,
+                    type: 'text',
+                    defaultValue: String(val ?? ''),
+                  });
+                })}
               </div>
             </div>
-          </div>
+          )}
 
-          {/* 4. Bases, Guilds & PvP */}
-          <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
-            <h2 className="text-sm font-semibold text-white border-b border-border/60 pb-3 flex items-center gap-2">
-              <Shield className="w-4 h-4 text-accent" />
-              Bases, Guilds & PvP Combat
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Base Camp Worker Max</label>
-                <input
-                  type="number"
-                  value={settings.BaseCampWorkerMaxNum ?? 15}
-                  onChange={(e) => handleChange('BaseCampWorkerMaxNum', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Base Camp Max In Guild</label>
-                <input
-                  type="number"
-                  value={settings.BaseCampMaxNumInGuild ?? 8}
-                  onChange={(e) => handleChange('BaseCampMaxNumInGuild', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondaryText mb-1.5">Guild Player Max Num</label>
-                <input
-                  type="number"
-                  value={settings.GuildPlayerMaxNum ?? 20}
-                  onChange={(e) => handleChange('GuildPlayerMaxNum', Number(e.target.value))}
-                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent font-mono"
-                />
-              </div>
-
-              <div className="col-span-full flex flex-wrap items-center gap-6 pt-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.bIsPvP)}
-                    onChange={(e) => handleChange('bIsPvP', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Enable PvP</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.bEnablePlayerToPlayerDamage)}
-                    onChange={(e) => handleChange('bEnablePlayerToPlayerDamage', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Player to Player Damage</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.bEnableFriendlyFire)}
-                    onChange={(e) => handleChange('bEnableFriendlyFire', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Friendly Fire</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.bAllowGlobalPalboxExport)}
-                    onChange={(e) => handleChange('bAllowGlobalPalboxExport', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Allow Palbox Export</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.bAllowGlobalPalboxImport)}
-                    onChange={(e) => handleChange('bAllowGlobalPalboxImport', e.target.checked)}
-                    className="w-4 h-4 rounded bg-secondary border-border text-accent focus:ring-0"
-                  />
-                  <span className="text-xs font-medium text-white">Allow Palbox Import</span>
-                </label>
-              </div>
+          {filteredCategories.length === 0 && filteredExtraKeys.length === 0 && (
+            <div className="glass-panel rounded-2xl p-8 text-center text-xs text-mutedText">
+              No settings matched "{searchQuery}".
             </div>
-          </div>
+          )}
         </div>
       )}
 

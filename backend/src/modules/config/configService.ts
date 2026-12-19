@@ -142,7 +142,19 @@ OptionSettings=(ServerName="Palulu Gang",ServerDescription="",ServerPlayerMaxNum
           while (str.startsWith('"') && str.endsWith('"') && str.length >= 2) {
             str = str.substring(1, str.length - 1);
           }
-          if (str === 'None' || str === 'All' || str === 'Item' || str === 'ItemAndEquipment') {
+          const unquotedEnums = new Set([
+            'None',
+            'All',
+            'Item',
+            'ItemAndEquipment',
+            'Casual',
+            'Normal',
+            'Hard',
+            'Text',
+            'Json',
+            'Region',
+          ]);
+          if (unquotedEnums.has(str)) {
             return `${key}=${str}`;
           }
           return `${key}="${str}"`;
