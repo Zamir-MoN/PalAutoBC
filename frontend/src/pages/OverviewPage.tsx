@@ -31,6 +31,7 @@ import { api } from '../services/api';
 import { ServerStatus, SystemMetrics, BackupHistoryItem, BackupSchedule } from '../types';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { animatePageEntrance } from '../animations/gsap';
+import { copyToClipboard } from '../utils/clipboard';
 
 export function OverviewPage() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -150,10 +151,12 @@ export function OverviewPage() {
     };
   }, [subscribe]);
 
-  const handleCopy = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopyFeedback(id);
-    setTimeout(() => setCopyFeedback(null), 2000);
+  const handleCopy = async (text: string, id: string) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopyFeedback(id);
+      setTimeout(() => setCopyFeedback(null), 2000);
+    }
   };
 
   const handleSaveWorld = async () => {

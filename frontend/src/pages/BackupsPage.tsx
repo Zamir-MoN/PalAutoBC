@@ -23,6 +23,7 @@ import { api } from '../services/api';
 import { BackupHistoryItem, RemoteBackup, BackupSchedule } from '../types';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { animatePageEntrance } from '../animations/gsap';
+import { copyToClipboard } from '../utils/clipboard';
 
 export function BackupsPage() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -222,10 +223,12 @@ export function BackupsPage() {
     }
   };
 
-  const handleCopyAuthCmd = () => {
-    navigator.clipboard.writeText('rclone authorize "drive"');
-    setCopiedCmd(true);
-    setTimeout(() => setCopiedCmd(false), 2000);
+  const handleCopyAuthCmd = async () => {
+    const ok = await copyToClipboard('rclone authorize "drive"');
+    if (ok) {
+      setCopiedCmd(true);
+      setTimeout(() => setCopiedCmd(false), 2000);
+    }
   };
 
   const handleStartEasyGoogleLogin = async () => {

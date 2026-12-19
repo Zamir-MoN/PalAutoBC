@@ -15,6 +15,7 @@ import { api } from '../services/api';
 import { ConsoleLog } from '../types';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { animatePageEntrance } from '../animations/gsap';
+import { copyToClipboard } from '../utils/clipboard';
 
 export function ConsolePage() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -122,11 +123,13 @@ export function ConsolePage() {
     }
   };
 
-  const handleCopyLogs = () => {
+  const handleCopyLogs = async () => {
     const text = filteredLogs.map((l) => `[${l.timestamp}] [${l.level}] ${l.message}`).join('\n');
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const filteredLogs = logs.filter((log) => {
