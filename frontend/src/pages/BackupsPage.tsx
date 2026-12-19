@@ -79,9 +79,6 @@ export function BackupsPage() {
         setGdriveEmail(gdrive.email || '');
         setGdriveRemote(gdrive.remote || 'gdrive');
         setGdriveFolder(gdrive.backupFolder || 'PalworldBackups');
-        if (!gdrive.connected) {
-          setShowConnectForm(true);
-        }
       }
       setHistory(Array.isArray(hist) ? hist : []);
       const sortedRemote = (Array.isArray(rem) ? rem : []).sort((a: any, b: any) => {
