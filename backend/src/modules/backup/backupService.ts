@@ -9,6 +9,7 @@ import { config } from '../../config/index.js';
 import { db } from '../../database/index.js';
 import { Logger } from '../../utils/logger.js';
 import { ServerService } from '../server/serverService.js';
+import { GDriveService } from '../gdrive/gdriveService.js';
 import { broadcastWS } from '../../services/websocket.js';
 
 const execAsync = util.promisify(exec);
@@ -207,10 +208,11 @@ export class BackupService {
       `).run(archiveSizeBytes, archiveSHA256, backupId);
 
       // 4. Upload archive to Google Drive via rclone
-      Logger.info(`[BackupService] Uploading archive to Google Drive (${config.rcloneRemote}:${config.rcloneBackupFolder})...`);
+      const gdriveSettings = GDriveService.getSettings();
+      Logger.info(`[BackupService] Uploading archive to Google Drive (${gdriveSettings.remote}:${gdriveSettings.backupFolder})...`);
       broadcastWS('BACKUP_PROGRESS', { stage: 'UPLOADING_GOOGLE_DRIVE', filename, sizeBytes: archiveSizeBytes });
 
-      const remoteDest = `${config.rcloneRemote}:${config.rcloneBackupFolder}`;
+      const remoteDest = `${gdriveSettings.remote}:${gdriveSettings.backupFolder}`;
       const rcloneCmd = `rclone copyto "${tempZipPath}" "${remoteDest}/${filename}" --checksum`;
 
       try {
@@ -329,7 +331,8 @@ export class BackupService {
     }
 
     try {
-      const remote = `${config.rcloneRemote}:${config.rcloneBackupFolder}`;
+      const gdriveSettings = GDriveService.getSettings();
+      const remote = `${gdriveSettings.remote}:${gdriveSettings.backupFolder}`;
       const { stdout } = await execAsync(`rclone lsjson "${remote}"`);
       const items = JSON.parse(stdout.trim() || '[]');
       const zipItems = items.filter((item: any) => item.Name && item.Name.endsWith('.zip'));

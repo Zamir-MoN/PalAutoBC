@@ -5,6 +5,7 @@ import { exec } from 'child_process';
 import util from 'util';
 import { config } from '../config/index.js';
 import { BackupService } from '../modules/backup/backupService.js';
+import { GDriveService } from '../modules/gdrive/gdriveService.js';
 import { SchedulerService } from '../modules/scheduler/schedulerService.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 
@@ -58,7 +59,8 @@ router.get('/download/:filename', async (req: AuthenticatedRequest, res: Respons
     }
 
     // Pull file from Google Drive via rclone
-    const remoteDest = `${config.rcloneRemote}:${config.rcloneBackupFolder}`;
+    const gdriveSettings = GDriveService.getSettings();
+    const remoteDest = `${gdriveSettings.remote}:${gdriveSettings.backupFolder}`;
     const rcloneCmd = `rclone copyto "${remoteDest}/${filename}" "${tempLocalPath}"`;
     await execAsync(rcloneCmd);
 

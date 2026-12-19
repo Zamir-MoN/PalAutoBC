@@ -156,5 +156,21 @@ export const api = {
 
   // Google Drive
   getGDriveStatus: () => request<any>('/gdrive/status'),
+  connectGDrive: (payload: {
+    email?: string;
+    remoteName?: string;
+    backupFolder?: string;
+    tokenJson?: string;
+  }) =>
+    request<any>('/gdrive/connect', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  testGDrive: () => request<any>('/gdrive/test', { method: 'POST' }),
+  disconnectGDrive: (deleteRemote = false) =>
+    request<any>('/gdrive/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ deleteRemote }),
+    }),
 };
 

@@ -12,6 +12,12 @@ import {
   ExternalLink,
   ShieldAlert,
   Download,
+  Mail,
+  Link2,
+  Unlink,
+  Copy,
+  Check,
+  Cloud,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { BackupHistoryItem, RemoteBackup, BackupSchedule } from '../types';
@@ -33,13 +39,41 @@ export function BackupsPage() {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
 
+  // Google Drive Connection State
+  const [gdriveStatus, setGdriveStatus] = useState<{
+    connected: boolean;
+    remote?: string;
+    backupFolder?: string;
+    email?: string;
+    availableRemotes?: string[];
+    quota?: { total?: number; used?: number; free?: number } | null;
+    error?: string;
+  } | null>(null);
+  const [gdriveEmail, setGdriveEmail] = useState('');
+  const [gdriveRemote, setGdriveRemote] = useState('gdrive');
+  const [gdriveFolder, setGdriveFolder] = useState('PalworldBackups');
+  const [gdriveToken, setGdriveToken] = useState('');
+  const [showConnectForm, setShowConnectForm] = useState(false);
+  const [connectingGDrive, setConnectingGDrive] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
   const loadData = async () => {
     try {
-      const [hist, rem, sched] = await Promise.all([
+      const [hist, rem, sched, gdrive] = await Promise.all([
         api.getBackupHistory(),
         api.getRemoteBackups(),
         api.getScheduler(),
+        api.getGDriveStatus().catch(() => null),
       ]);
+      if (gdrive) {
+        setGdriveStatus(gdrive);
+        setGdriveEmail(gdrive.email || '');
+        setGdriveRemote(gdrive.remote || 'gdrive');
+        setGdriveFolder(gdrive.backupFolder || 'PalworldBackups');
+        if (!gdrive.connected) {
+          setShowConnectForm(true);
+        }
+      }
       setHistory(Array.isArray(hist) ? hist : []);
       const sortedRemote = (Array.isArray(rem) ? rem : []).sort((a: any, b: any) => {
         const timeA = new Date(a.ModTime || 0).getTime();
@@ -122,6 +156,72 @@ export function BackupsPage() {
     }
   };
 
+  const handleConnectGDrive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setConnectingGDrive(true);
+    try {
+      const res = await api.connectGDrive({
+        email: gdriveEmail,
+        remoteName: gdriveRemote,
+        backupFolder: gdriveFolder,
+        tokenJson: gdriveToken || undefined,
+      });
+      setGdriveStatus(res);
+      setGdriveToken('');
+      if (res.connected) {
+        setShowConnectForm(false);
+        setSuccessMsg(`Google Drive connected (${res.email || res.remote}) -> ${res.remote}:/${res.backupFolder}`);
+        loadData();
+      } else {
+        setErrorMsg(res.error || 'Could not verify Google Drive remote. Paste a valid rclone OAuth token.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to connect Google Drive');
+    } finally {
+      setConnectingGDrive(false);
+    }
+  };
+
+  const handleTestGDrive = async () => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setConnectingGDrive(true);
+    try {
+      const res = await api.testGDrive();
+      setGdriveStatus(res);
+      if (res.connected) {
+        setSuccessMsg(`Google Drive connection verified (${res.remote}:/${res.backupFolder}).`);
+      } else {
+        setErrorMsg(res.error || 'Google Drive remote is not connected yet.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Connection test failed');
+    } finally {
+      setConnectingGDrive(false);
+    }
+  };
+
+  const handleDisconnectGDrive = async () => {
+    if (!window.confirm('Disconnect this Google Drive account from PalAutoBC?')) return;
+    try {
+      const res = await api.disconnectGDrive(false);
+      setGdriveStatus(res);
+      setGdriveEmail('');
+      setShowConnectForm(true);
+      setSuccessMsg('Google Drive account disconnected. You can connect a new account below.');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Disconnect failed');
+    }
+  };
+
+  const handleCopyAuthCmd = () => {
+    navigator.clipboard.writeText('rclone authorize "drive"');
+    setCopiedCmd(true);
+    setTimeout(() => setCopiedCmd(false), 2000);
+  };
+
   const formatBytes = (bytes: number) => {
     if (!bytes) return '0 B';
     const k = 1024;
@@ -191,6 +291,153 @@ export function BackupsPage() {
           <button onClick={() => setErrorMsg('')} className="hover:opacity-75">✕</button>
         </div>
       )}
+
+      {/* Google Drive Account Connection Card */}
+      <div className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className={`p-2.5 rounded-xl border ${gdriveStatus?.connected ? 'bg-success/10 text-success border-success/20' : 'bg-warning/10 text-warning border-warning/20'}`}>
+              <Cloud className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-white">Google Drive Cloud Account</h2>
+                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                  gdriveStatus?.connected
+                    ? 'bg-success/10 text-success border-success/30'
+                    : 'bg-warning/10 text-warning border-warning/30'
+                }`}>
+                  {gdriveStatus?.connected ? 'Connected' : 'Not Connected'}
+                </span>
+              </div>
+              <p className="text-xs text-mutedText mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-1">
+                  <Mail className="w-3.5 h-3.5 text-accent" />
+                  {gdriveStatus?.email ? <span className="text-white font-medium">{gdriveStatus.email}</span> : 'No Gmail linked'}
+                </span>
+                <span className="font-mono text-[11px]">
+                  Target: {gdriveStatus?.remote || gdriveRemote}:/{gdriveStatus?.backupFolder || gdriveFolder}
+                </span>
+                {gdriveStatus?.quota?.total ? (
+                  <span className="font-mono text-[11px]">
+                    Storage: {formatBytes(gdriveStatus.quota.used || 0)} / {formatBytes(gdriveStatus.quota.total)}
+                  </span>
+                ) : null}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTestGDrive}
+              disabled={connectingGDrive}
+              className="px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-white transition-colors"
+            >
+              Test Connection
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowConnectForm((v) => !v)}
+              className="px-3 py-1.5 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/30 text-xs font-semibold text-accent transition-colors flex items-center gap-1.5"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>{showConnectForm ? 'Hide Setup' : gdriveStatus?.connected ? 'Change Account / Folder' : 'Connect Gmail'}</span>
+            </button>
+            {gdriveStatus?.connected && (
+              <button
+                type="button"
+                onClick={handleDisconnectGDrive}
+                className="px-2.5 py-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 border border-danger/30 text-xs font-medium text-danger transition-colors"
+                title="Disconnect Google Drive"
+              >
+                <Unlink className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showConnectForm && (
+          <form onSubmit={handleConnectGDrive} className="pt-4 border-t border-white/[0.06] space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-secondaryText mb-1.5">Google Account Email</label>
+                <input
+                  type="email"
+                  value={gdriveEmail}
+                  onChange={(e) => setGdriveEmail(e.target.value)}
+                  placeholder="youremail@gmail.com"
+                  className="w-full bg-black/40 border border-white/[0.08] focus:border-accent rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-secondaryText mb-1.5">rclone Remote Name</label>
+                <input
+                  type="text"
+                  value={gdriveRemote}
+                  onChange={(e) => setGdriveRemote(e.target.value)}
+                  placeholder="gdrive"
+                  className="w-full bg-black/40 border border-white/[0.08] focus:border-accent rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-secondaryText mb-1.5">Google Drive Backup Folder</label>
+                <input
+                  type="text"
+                  value={gdriveFolder}
+                  onChange={(e) => setGdriveFolder(e.target.value)}
+                  placeholder="PalworldBackups"
+                  className="w-full bg-black/40 border border-white/[0.08] focus:border-accent rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-black/30 border border-white/[0.06] p-3.5 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-xs font-medium text-white">
+                  OAuth Token (to link or switch your Gmail on this VPS)
+                </span>
+                <div className="flex items-center gap-2">
+                  <code className="text-[11px] font-mono text-accent bg-black/50 px-2.5 py-1 rounded border border-white/[0.06]">
+                    rclone authorize "drive"
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyAuthCmd}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-white"
+                  >
+                    {copiedCmd ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedCmd ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-mutedText">
+                Run <code className="text-white">rclone authorize "drive"</code> on your PC/Mac, sign in with your Gmail in the browser, and paste the JSON token below (leave blank if your <code className="text-white">{gdriveRemote}</code> remote is already authorized on the VPS).
+              </p>
+              <textarea
+                value={gdriveToken}
+                onChange={(e) => setGdriveToken(e.target.value)}
+                rows={3}
+                placeholder='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}'
+                className="w-full bg-black/40 border border-white/[0.08] focus:border-accent rounded-xl p-3 text-xs text-white font-mono focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={connectingGDrive}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-accent text-black hover:bg-accent-hover transition-all disabled:opacity-50"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>{connectingGDrive ? 'Connecting...' : 'Save & Connect Google Drive'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
 
       {/* Scheduler Configuration Card */}
       <div className="glass-panel rounded-2xl p-6 shadow-sm">

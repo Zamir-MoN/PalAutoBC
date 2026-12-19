@@ -1,48 +1,44 @@
 import { Router, Response } from 'express';
-import { exec } from 'child_process';
-import util from 'util';
-import { config } from '../config/index.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
+import { GDriveService } from '../modules/gdrive/gdriveService.js';
 
-const execAsync = util.promisify(exec);
 const router = Router();
 
 router.use(authMiddleware);
 
 router.get('/status', async (req: AuthenticatedRequest, res: Response) => {
-  if (process.platform === 'win32') {
-    res.json({
-      connected: true,
-      remote: config.rcloneRemote,
-      backupFolder: config.rcloneBackupFolder,
-      version: 'rclone v1.66.0 (simulated dev environment)',
-    });
-    return;
-  }
+  const status = await GDriveService.getStatus();
+  res.json(status);
+});
 
+router.post('/connect', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { stdout: versionOut } = await execAsync('rclone version');
-    const { stdout: remotesOut } = await execAsync('rclone listremotes');
-
-    const remotes = remotesOut.split('\n').map((r) => r.trim().replace(':', '')).filter(Boolean);
-    const hasRemote = remotes.includes(config.rcloneRemote);
-
-    res.json({
-      connected: hasRemote,
-      remote: config.rcloneRemote,
-      backupFolder: config.rcloneBackupFolder,
-      availableRemotes: remotes,
-      version: versionOut.split('\n')[0],
+    const { email, remoteName, backupFolder, tokenJson } = req.body || {};
+    const status = await GDriveService.connect({
+      email,
+      remoteName,
+      backupFolder,
+      tokenJson,
     });
+    res.json(status);
   } catch (err: any) {
-    res.json({
-      connected: false,
-      error: err.message,
-      remote: config.rcloneRemote,
-      backupFolder: config.rcloneBackupFolder,
-    });
+    res.status(400).json({ error: err.message || 'Failed to connect Google Drive.' });
+  }
+});
+
+router.post('/test', async (req: AuthenticatedRequest, res: Response) => {
+  const status = await GDriveService.getStatus();
+  res.json(status);
+});
+
+router.post('/disconnect', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { deleteRemote } = req.body || {};
+    const status = await GDriveService.disconnect(Boolean(deleteRemote));
+    res.json(status);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Failed to disconnect Google Drive.' });
   }
 });
 
 export default router;
-

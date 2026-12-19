@@ -124,9 +124,13 @@ server.listen(config.port, config.host, () => {
 // Handle graceful shutdown
 process.on('SIGTERM', () => {
   Logger.info('[Server] SIGTERM received. Shutting down gracefully...');
+  try {
+    (server as any).closeAllConnections?.();
+  } catch {}
   server.close(() => {
     Logger.info('[Server] HTTP and WebSocket servers closed.');
     process.exit(0);
   });
+  setTimeout(() => process.exit(0), 2000).unref();
 });
 

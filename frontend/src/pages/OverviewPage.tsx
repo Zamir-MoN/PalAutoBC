@@ -35,7 +35,12 @@ export function OverviewPage() {
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupHistoryItem | null>(null);
   const [schedule, setSchedule] = useState<BackupSchedule | null>(null);
-  const [gdrive, setGDrive] = useState<{ connected: boolean; remote?: string } | null>(null);
+  const [gdrive, setGDrive] = useState<{
+    connected: boolean;
+    remote?: string;
+    backupFolder?: string;
+    email?: string;
+  } | null>(null);
   const [playerCount, setPlayerCount] = useState<number>(0);
   const [serverName, setServerName] = useState<string>('Palulu Gang');
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -386,7 +391,10 @@ export function OverviewPage() {
         </div>
 
         {/* 4. Google Drive Cloud Backup */}
-        <div className="glass-card rounded-2xl p-5 relative overflow-hidden group">
+        <a
+          href="/backups"
+          className="glass-card rounded-2xl p-5 relative overflow-hidden group block hover:border-accent/40 transition-colors"
+        >
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-medium text-secondaryText">Google Drive Cloud</span>
             <span className={`p-2 rounded-xl ${gdrive?.connected ? 'bg-success/10 text-success border border-success/20' : 'bg-warning/10 text-warning border border-warning/20'}`}>
@@ -395,17 +403,28 @@ export function OverviewPage() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-xl font-extrabold text-white tracking-tight">
-              {gdrive?.connected ? 'Connected' : 'rclone'}
+              {gdrive?.connected ? 'Connected' : 'Not Linked'}
             </span>
             <span className="text-xs text-mutedText truncate font-mono">
-              {gdrive?.remote || 'gdrive'}
+              {gdrive?.remote ? `${gdrive.remote}:/${gdrive.backupFolder || 'PalworldBackups'}` : 'Click to link'}
             </span>
           </div>
-          <div className="text-[11px] text-mutedText mt-3 truncate flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-accent" />
-            <span>Next: {schedule?.backup_time || '03:00'} ({schedule?.timezone || 'UTC'})</span>
+          <div className="text-[11px] text-mutedText mt-2 truncate">
+            {gdrive?.email ? (
+              <span className="text-accent font-medium">{gdrive.email}</span>
+            ) : (
+              <span>Click to connect Gmail for auto-backups</span>
+            )}
           </div>
-        </div>
+          <div className="text-[11px] text-mutedText mt-1.5 truncate flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-accent" />
+            <span>
+              {schedule?.enabled
+                ? `Next: ${schedule.backup_time} (${schedule.timezone || 'UTC'})`
+                : 'Auto-backup paused'}
+            </span>
+          </div>
+        </a>
       </div>
 
       {/* Main Details Grid: Live Telemetry & Automated Backup Health */}
