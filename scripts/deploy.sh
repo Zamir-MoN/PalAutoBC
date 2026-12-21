@@ -95,6 +95,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable palautobc.service
 
 echo "[4/4] Starting PalAutoBC Unified Engine on Port 3000..."
+bash "${SCRIPT_DIR}/optimize-network.sh" "${DETECTED_PAL_DIR}" || true
 sudo systemctl restart palautobc.service
 
 echo "========================================================================"

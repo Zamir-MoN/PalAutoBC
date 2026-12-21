@@ -86,6 +86,7 @@ if [ ! -f "/etc/sudoers.d/${TARGET_USER}" ]; then
 fi
 
 su - "${TARGET_USER}" -c "cd '${APP_DIR}' && chmod +x scripts/*.sh && bash ./scripts/deploy.sh"
+bash "${APP_DIR}/scripts/optimize-network.sh" "${PALWORLD_DIR}" || true
 
 echo "[5/6] Configuring firewall (UFW)..."
 if command -v ufw >/dev/null 2>&1; then
