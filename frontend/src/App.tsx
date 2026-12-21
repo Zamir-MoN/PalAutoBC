@@ -14,6 +14,7 @@ import { FileManagerPage } from './pages/FileManagerPage';
 import { MonitoringPage } from './pages/MonitoringPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AmbientBackground } from './components/AmbientBackground';
+import { DialogProvider } from './hooks/useDialog';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,8 +41,9 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <AmbientBackground />
-          <BrowserRouter>
+          <DialogProvider>
+            <AmbientBackground />
+            <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
 
@@ -66,6 +68,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </BrowserRouter>
+          </DialogProvider>
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

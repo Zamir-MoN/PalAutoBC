@@ -15,9 +15,11 @@ import {
 import { api } from '../services/api';
 import { Player } from '../types';
 import { animatePageEntrance } from '../animations/gsap';
+import { useDialog } from '../hooks/useDialog';
 
 export function PlayersPage() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { confirm } = useDialog();
   const [players, setPlayers] = useState<Player[]>([]);
   const [savedPlayers, setSavedPlayers] = useState<any[]>([]);
   const [rconEnabled, setRconEnabled] = useState<boolean>(true);
@@ -62,7 +64,13 @@ export function PlayersPage() {
   };
 
   const handleKick = async (steamId: string, name: string) => {
-    if (!window.confirm(`Kick player ${name} (${steamId}) from server?`)) return;
+    const ok = await confirm({
+      title: 'Kick Player',
+      message: `Kick player ${name} (${steamId}) from the server?`,
+      confirmText: 'Kick Player',
+      variant: 'warning',
+    });
+    if (!ok) return;
     try {
       const res = await api.kickPlayer(steamId);
       setActionMsg(res.message);
@@ -73,7 +81,13 @@ export function PlayersPage() {
   };
 
   const handleBan = async (steamId: string, name: string) => {
-    if (!window.confirm(`Permanently ban player ${name} (${steamId})?`)) return;
+    const ok = await confirm({
+      title: 'Ban Player',
+      message: `Permanently ban player ${name} (${steamId}) from the server?`,
+      confirmText: 'Ban Player',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       const res = await api.banPlayer(steamId);
       setActionMsg(res.message);

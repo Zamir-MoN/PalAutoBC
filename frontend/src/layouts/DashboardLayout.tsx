@@ -22,11 +22,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { useDialog } from '../hooks/useDialog';
 import { api } from '../services/api';
 import { ServerStatus } from '../types';
 
 export function DashboardLayout() {
   const { user, logout } = useAuth();
+  const { confirm, alert } = useDialog();
   const navigate = useNavigate();
   const location = useLocation();
   const { subscribe, isConnected } = useWebSocket();
@@ -72,7 +74,13 @@ export function DashboardLayout() {
   };
 
   const handleStop = async () => {
-    if (!window.confirm('Gracefully stop the Palworld server? Active players will be safely saved and disconnected.')) return;
+    const ok = await confirm({
+      title: 'Stop Palworld Server',
+      message: 'Gracefully stop the Palworld server? Active players will be safely saved and disconnected.',
+      confirmText: 'Stop Server',
+      variant: 'danger',
+    });
+    if (!ok) return;
     setActionLoading(true);
     try {
       await api.stopServer();
@@ -84,7 +92,13 @@ export function DashboardLayout() {
   };
 
   const handleRestart = async () => {
-    if (!window.confirm('Restart Palworld server now?')) return;
+    const ok = await confirm({
+      title: 'Restart Palworld Server',
+      message: 'Restart the Palworld server now? Active players will be disconnected briefly while it reboots.',
+      confirmText: 'Restart Server',
+      variant: 'warning',
+    });
+    if (!ok) return;
     setActionLoading(true);
     try {
       await api.restartServer();
@@ -100,7 +114,11 @@ export function DashboardLayout() {
       setQuickBackupActive(true);
       await api.runBackup();
     } catch (err: any) {
-      alert(err.message || 'Backup failed to trigger.');
+      await alert({
+        title: 'Backup Failed',
+        message: err.message || 'Backup failed to trigger.',
+        variant: 'danger',
+      });
       setQuickBackupActive(false);
     }
   };

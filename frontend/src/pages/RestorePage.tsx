@@ -12,11 +12,13 @@ import {
 import { api } from '../services/api';
 import { RemoteBackup } from '../types';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { useDialog } from '../hooks/useDialog';
 import { animatePageEntrance } from '../animations/gsap';
 
 export function RestorePage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { subscribe } = useWebSocket();
+  const { alert } = useDialog();
 
   const [backupOptions, setBackupOptions] = useState<(RemoteBackup & { sourceLabel: string })[]>([]);
   const [selectedBackup, setSelectedBackup] = useState<string>('');
@@ -99,7 +101,11 @@ export function RestorePage() {
   const handleExecuteRestore = async () => {
     if (!selectedBackup) return;
     if (confirmationInput !== 'RESTORE') {
-      alert('Please type RESTORE into the confirmation field to proceed.');
+      await alert({
+        title: 'Confirmation Required',
+        message: 'Please type RESTORE into the confirmation field to proceed.',
+        variant: 'warning',
+      });
       return;
     }
 

@@ -31,12 +31,14 @@ import {
 import { api } from '../services/api';
 import { ServerStatus, SystemMetrics, BackupHistoryItem, BackupSchedule } from '../types';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { useDialog } from '../hooks/useDialog';
 import { animatePageEntrance } from '../animations/gsap';
 import { copyToClipboard } from '../utils/clipboard';
 
 export function OverviewPage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { subscribe } = useWebSocket();
+  const { confirm } = useDialog();
 
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
@@ -78,7 +80,13 @@ export function OverviewPage() {
   };
 
   const handleRestartServer = async () => {
-    if (!window.confirm('Restart Palworld server now?')) return;
+    const ok = await confirm({
+      title: 'Restart Palworld Server',
+      message: 'Restart the Palworld server now? Active players will be saved and disconnected briefly.',
+      confirmText: 'Restart Server',
+      variant: 'warning',
+    });
+    if (!ok) return;
     setServerActionLoading(true);
     setSaveMessage('Restarting Palworld server...');
     try {
@@ -95,7 +103,13 @@ export function OverviewPage() {
   };
 
   const handleStopServer = async () => {
-    if (!window.confirm('Stop Palworld server now?')) return;
+    const ok = await confirm({
+      title: 'Stop Palworld Server',
+      message: 'Stop the Palworld server now? Active players will be saved and disconnected.',
+      confirmText: 'Stop Server',
+      variant: 'danger',
+    });
+    if (!ok) return;
     setServerActionLoading(true);
     setSaveMessage('Stopping Palworld server...');
     try {
@@ -185,11 +199,14 @@ export function OverviewPage() {
   };
 
   const handleUpdateGame = async () => {
-    if (
-      !window.confirm(
-        'Check & update Palworld Dedicated Server via SteamCMD? If running, the server will save, stop briefly to apply any new game patch, and restart automatically.'
-      )
-    ) {
+    const ok = await confirm({
+      title: 'Update Palworld Dedicated Server',
+      message:
+        'Check & update Palworld Dedicated Server via SteamCMD? If running, the server will save, stop briefly to apply any new game patch, and restart automatically.',
+      confirmText: 'Update Game',
+      variant: 'accent',
+    });
+    if (!ok) {
       return;
     }
     setUpdatingGame(true);

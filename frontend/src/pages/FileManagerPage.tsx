@@ -17,9 +17,11 @@ import {
 import { api } from '../services/api';
 import { FileItem } from '../types';
 import { animatePageEntrance } from '../animations/gsap';
+import { useDialog } from '../hooks/useDialog';
 
 export function FileManagerPage() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { confirm } = useDialog();
   const [currentPath, setCurrentPath] = useState<string>('');
   const [files, setFiles] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,7 +90,13 @@ export function FileManagerPage() {
   };
 
   const handleDelete = async (file: FileItem) => {
-    if (!window.confirm(`Delete ${file.isDir ? 'folder' : 'file'} "${file.name}"? This cannot be undone.`)) return;
+    const ok = await confirm({
+      title: `Delete ${file.isDir ? 'Folder' : 'File'}`,
+      message: `Delete ${file.isDir ? 'folder' : 'file'} "${file.name}"? This action cannot be undone.`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       await api.deleteFile(file.relativePath);
       setMessage(`Deleted ${file.name}.`);

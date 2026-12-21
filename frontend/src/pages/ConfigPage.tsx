@@ -22,6 +22,7 @@ import {
 import { api } from '../services/api';
 import { ConfigSnapshot } from '../types';
 import { animatePageEntrance } from '../animations/gsap';
+import { useDialog } from '../hooks/useDialog';
 import {
   PALWORLD_SETTINGS_SCHEMA,
   SCHEMA_KEY_SET,
@@ -40,6 +41,7 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
 
 export function ConfigPage() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { confirm } = useDialog();
   const [settings, setSettings] = useState<Record<string, any>>({});
   const [rawIni, setRawIni] = useState<string>('');
   const [snapshots, setSnapshots] = useState<ConfigSnapshot[]>([]);
@@ -117,7 +119,13 @@ export function ConfigPage() {
   };
 
   const handleRestoreSnapshot = async (id: string) => {
-    if (!window.confirm('Restore this configuration snapshot?')) return;
+    const ok = await confirm({
+      title: 'Restore Configuration Snapshot',
+      message: 'Restore this saved PalWorldSettings.ini snapshot? Restart the server afterwards to apply.',
+      confirmText: 'Restore Snapshot',
+      variant: 'warning',
+    });
+    if (!ok) return;
     try {
       await api.restoreConfigSnapshot(id);
       setMessage('Configuration restored from snapshot.');

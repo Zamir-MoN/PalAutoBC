@@ -22,12 +22,14 @@ import {
 import { api } from '../services/api';
 import { BackupHistoryItem, RemoteBackup, BackupSchedule } from '../types';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { useDialog } from '../hooks/useDialog';
 import { animatePageEntrance } from '../animations/gsap';
 import { copyToClipboard } from '../utils/clipboard';
 
 export function BackupsPage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { subscribe } = useWebSocket();
+  const { confirm } = useDialog();
 
   const [history, setHistory] = useState<BackupHistoryItem[]>([]);
   const [localBackups, setLocalBackups] = useState<RemoteBackup[]>([]);
@@ -131,7 +133,14 @@ export function BackupsPage() {
   }, [subscribe]);
 
   const handleRunManualBackup = async () => {
-    if (!window.confirm('Trigger full Palworld server backup now? The server will be stopped briefly to guarantee save integrity, then automatically restarted.')) return;
+    const ok = await confirm({
+      title: 'Create Full Server Backup',
+      message:
+        'Trigger a Palworld server backup now? Your world save will be flushed to disk and archived safely.',
+      confirmText: 'Create Backup',
+      variant: 'accent',
+    });
+    if (!ok) return;
 
     setErrorMsg('');
     setSuccessMsg('');
@@ -211,7 +220,13 @@ export function BackupsPage() {
   };
 
   const handleDisconnectGDrive = async () => {
-    if (!window.confirm('Disconnect this Google Drive account from PalAutoBC?')) return;
+    const ok = await confirm({
+      title: 'Disconnect Google Drive',
+      message: 'Disconnect this Google Drive account from PalAutoBC? Local VPS backups will continue.',
+      confirmText: 'Disconnect',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       const res = await api.disconnectGDrive(false);
       setGdriveStatus(res);
