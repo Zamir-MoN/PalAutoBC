@@ -25,6 +25,7 @@ export interface ServerStatus {
 
 export class ServerService {
   private static startTime: Date | null = null;
+  private static isUpdating = false;
 
   /**
    * Detects the exact process status of Palworld Server.
@@ -309,5 +310,99 @@ export class ServerService {
     } catch {}
     await new Promise((r) => setTimeout(r, 2000));
     return await this.start(true);
+  }
+
+  /**
+   * Updates Palworld Dedicated Server (App ID 2394010) via SteamCMD, preserving saves & configs.
+   */
+  static async updateGame(): Promise<{ success: boolean; message: string }> {
+    if (this.isUpdating) {
+      throw new Error('A Palworld server update is already in progress.');
+    }
+
+    this.isUpdating = true;
+    let wasRunning = false;
+
+    try {
+      broadcastWS('GAME_UPDATE_PROGRESS', {
+        stage: 'CHECKING',
+        message: 'Checking current Palworld server status...',
+      });
+
+      const initialStatus = await this.getStatus();
+      wasRunning = initialStatus.isRunning;
+
+      if (process.platform === 'win32') {
+        await new Promise((r) => setTimeout(r, 1200));
+        broadcastWS('GAME_UPDATE_PROGRESS', {
+          stage: 'COMPLETED',
+          message: 'Palworld Dedicated Server updated to latest version (dev mode).',
+        });
+        return {
+          success: true,
+          message: 'Palworld Dedicated Server updated to latest version (dev mode).',
+        };
+      }
+
+      if (wasRunning) {
+        broadcastWS('GAME_UPDATE_PROGRESS', {
+          stage: 'STOPPING_SERVER',
+          message: 'Saving world and stopping server before update...',
+        });
+        await this.stop();
+      }
+
+      broadcastWS('GAME_UPDATE_PROGRESS', {
+        stage: 'UPDATING_STEAMCMD',
+        message: 'Downloading latest Palworld update via SteamCMD (App 2394010)...',
+      });
+
+      const { stdout: whichCmd } = await execAsync('command -v steamcmd || echo /usr/games/steamcmd').catch(() => ({
+        stdout: '/usr/games/steamcmd',
+      }));
+      const steamcmdBin = whichCmd.trim() || '/usr/games/steamcmd';
+
+      const targetDir = initialStatus.executablePath
+        ? path.dirname(initialStatus.executablePath)
+        : config.palworldDir;
+
+      await execAsync(
+        `"${steamcmdBin}" +force_install_dir "${targetDir}" +login anonymous +app_update 2394010 validate +quit`,
+        { timeout: 600000, maxBuffer: 1024 * 1024 * 10 }
+      );
+
+      // Ensure binaries stay executable
+      await execAsync(
+        `chmod +x "${path.join(targetDir, 'PalServer.sh')}" "${path.join(targetDir, 'Pal', 'Binaries', 'Linux', 'PalServer-Linux-Shipping')}" 2>/dev/null || true`
+      ).catch(() => {});
+
+      if (wasRunning) {
+        broadcastWS('GAME_UPDATE_PROGRESS', {
+          stage: 'STARTING_SERVER',
+          message: 'Starting updated Palworld server...',
+        });
+        await this.start(true);
+      }
+
+      const doneMsg = 'Palworld server updated to the latest version!';
+      broadcastWS('GAME_UPDATE_PROGRESS', { stage: 'COMPLETED', message: doneMsg });
+      Logger.info(`[ServerService] ${doneMsg}`);
+      return { success: true, message: doneMsg };
+    } catch (err: any) {
+      Logger.error(`[ServerService] Game update failed: ${err.message}`);
+      broadcastWS('GAME_UPDATE_PROGRESS', {
+        stage: 'FAILED',
+        message: err.message || 'Palworld server update failed.',
+      });
+      if (wasRunning) {
+        const check = await this.getStatus().catch(() => null);
+        if (check && !check.isRunning) {
+          await this.start(true).catch(() => {});
+        }
+      }
+      throw err;
+    } finally {
+      this.isUpdating = false;
+    }
   }
 }

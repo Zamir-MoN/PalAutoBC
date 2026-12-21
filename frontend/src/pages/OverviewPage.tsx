@@ -26,6 +26,7 @@ import {
   EyeOff,
   Lock,
   Globe,
+  ArrowUpCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { ServerStatus, SystemMetrics, BackupHistoryItem, BackupSchedule } from '../types';
@@ -58,6 +59,7 @@ export function OverviewPage() {
   const [savingWorld, setSavingWorld] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [serverActionLoading, setServerActionLoading] = useState(false);
+  const [updatingGame, setUpdatingGame] = useState(false);
 
   const handleStartServer = async (force = true) => {
     setServerActionLoading(true);
@@ -143,11 +145,20 @@ export function OverviewPage() {
 
     const unsubStatus = subscribe('SERVER_STATUS_CHANGE', (data: ServerStatus) => setStatus(data));
     const unsubMetrics = subscribe('METRICS_UPDATE', (data: SystemMetrics) => setMetrics(data));
+    const unsubUpdate = subscribe('GAME_UPDATE_PROGRESS', (payload: any) => {
+      if (payload?.message) setSaveMessage(payload.message);
+      if (payload?.stage === 'COMPLETED' || payload?.stage === 'FAILED') {
+        setUpdatingGame(false);
+        api.getServerStatus().then(setStatus).catch(() => {});
+        setTimeout(() => setSaveMessage(null), 6000);
+      }
+    });
 
     return () => {
       clearInterval(playerInterval);
       unsubStatus();
       unsubMetrics();
+      unsubUpdate();
     };
   }, [subscribe]);
 
@@ -170,6 +181,29 @@ export function OverviewPage() {
     } finally {
       setSavingWorld(false);
       setTimeout(() => setSaveMessage(null), 3000);
+    }
+  };
+
+  const handleUpdateGame = async () => {
+    if (
+      !window.confirm(
+        'Check & update Palworld Dedicated Server via SteamCMD? If running, the server will save, stop briefly to apply any new game patch, and restart automatically.'
+      )
+    ) {
+      return;
+    }
+    setUpdatingGame(true);
+    setSaveMessage('Starting SteamCMD game update (App 2394010)...');
+    try {
+      const res = await api.updateGame();
+      setSaveMessage(res.message || 'Palworld server updated to the latest version!');
+      const newStatus = await api.getServerStatus();
+      setStatus(newStatus);
+    } catch (err: any) {
+      setSaveMessage(err.message || 'Game update failed.');
+    } finally {
+      setUpdatingGame(false);
+      setTimeout(() => setSaveMessage(null), 6000);
     }
   };
 
@@ -310,6 +344,16 @@ export function OverviewPage() {
             >
               <Save className={`w-3.5 h-3.5 text-accent ${savingWorld ? 'animate-spin' : ''}`} />
               <span>{savingWorld ? 'Saving...' : 'Save World'}</span>
+            </button>
+
+            <button
+              onClick={handleUpdateGame}
+              disabled={updatingGame || serverActionLoading}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.08] hover:border-accent/40 transition-all disabled:opacity-40"
+              title="Update Palworld Dedicated Server via SteamCMD"
+            >
+              <ArrowUpCircle className={`w-3.5 h-3.5 text-accent ${updatingGame ? 'animate-spin' : ''}`} />
+              <span>{updatingGame ? 'Updating...' : 'Update Game'}</span>
             </button>
 
             <Link

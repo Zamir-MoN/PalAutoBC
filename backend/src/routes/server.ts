@@ -27,4 +27,13 @@ router.post('/restart', async (req: AuthenticatedRequest, res: Response) => {
   res.json(result);
 });
 
+router.post('/update', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await ServerService.updateGame();
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to update Palworld server.' });
+  }
+});
+
 export default router;

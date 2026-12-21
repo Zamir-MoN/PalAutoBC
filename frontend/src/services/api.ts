@@ -59,6 +59,7 @@ export const api = {
   startServer: (force = false) => request<any>('/server/start', { method: 'POST', body: JSON.stringify({ force }) }),
   stopServer: () => request<any>('/server/stop', { method: 'POST' }),
   restartServer: () => request<any>('/server/restart', { method: 'POST' }),
+  updateGame: () => request<{ success: boolean; message: string }>('/server/update', { method: 'POST' }),
 
   // Backups
   getBackupHistory: () => request<any[]>('/backup/history'),
